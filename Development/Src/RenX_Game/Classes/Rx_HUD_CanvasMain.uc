@@ -49,7 +49,8 @@ var float DamageExpiry[8];
 var float CachedHUDScale;
 var int PlayerPosition;
 var int RankedPlayerCount;
-var float VoteExpireTime;
+var string VoteSource;
+var int VoteSecondsLeft;
 var int VoteYes;
 var int VoteNo;
 var int VoteNeeded;
@@ -84,7 +85,7 @@ var Texture2D VetRankTextures[4];
 var Rx_HUD_CanvasRespawn Respawn;
 var Rx_HUD_CanvasDigits Digits;
 var int CachedTeamPlayerCounts[2];
-var float NextTeamCountRefreshTime;
+var bool bRosterSorted;
 var array<Rx_Building> CachedGDIBuildings;
 var array<Rx_Building> CachedNodBuildings;
 var WorldInfo CachedBuildingWorld;
@@ -164,11 +165,6 @@ function Update(float DeltaTime, Rx_HUD HUD)
 		CommanderText="";
 		CommanderName="";
 		CommanderLines.Length=0;
-	}
-	if(VoteExpireTime > 0 && VoteExpireTime <= HUD.WorldInfo.TimeSeconds)
-	{
-		VoteText = "";
-		VoteExpireTime = 0;
 	}
 }
 
@@ -313,11 +309,17 @@ function SetSubtitle(string InText)
 
 function SetVote(string InText, int YesVotes, int NoVotes, int YesNeeded, int SecondsLeft)
 {
-	VoteText = StripMarkup(InText);
+	// The server clears the caption on completion and replicates whole seconds.
+	// Keep dynamic commander prompts, but only parse changed markup.
+	if(VoteSource != InText)
+	{
+		VoteSource = InText;
+		VoteText = InText == "" ? "" : StripMarkup(InText);
+	}
 	VoteYes = YesVotes;
 	VoteNo = NoVotes;
 	VoteNeeded = YesNeeded;
-	VoteExpireTime = RenxHud.WorldInfo.TimeSeconds + FMax(1, SecondsLeft);
+	VoteSecondsLeft = SecondsLeft;
 }
 
 function SetMenuOptions(array<MenuOption> InOptions)
@@ -444,21 +446,45 @@ function int RosterCapacity(float Height, float Unit, float MaxRowH)
 	return Max(1,int(Height/FMax(1,FClamp(13.5,9.75*Unit,MaxRowH*Unit))));
 }
 
-function RefreshScoreboardCache(Rx_GRI GRI)
+// Share one roster snapshot between the team counters, rank and overview.
+// A HUD showing only team totals does not need to sort the players.
+function RefreshRoster(Rx_GRI GRI)
 {
-	local int I;
+	local PlayerReplicationInfo Player;
+	local Rx_PRI PRI;
+	local int TeamIndex;
 
-	if(GRI==None || RenxHud.WorldInfo.TimeSeconds<NextScoreboardCacheTime)
+	if(RenxHud.WorldInfo.TimeSeconds<NextScoreboardCacheTime)
 		return;
 	CachedSortedPlayers.Length=0;
-	for(I=0;I<GRI.PRIArray.Length;++I)
-		if(Rx_PRI(GRI.PRIArray[I]) != None && !Rx_PRI(GRI.PRIArray[I]).bIsScripted
-			&& !GRI.PRIArray[I].bIsSpectator && GRI.PRIArray[I].GetTeamNum() <= TEAM_NOD)
-			CachedSortedPlayers.AddItem(GRI.PRIArray[I]);
+	CachedTeamPlayerCounts[TEAM_GDI]=0;
+	CachedTeamPlayerCounts[TEAM_NOD]=0;
+	foreach GRI.PRIArray(Player)
+	{
+		PRI=Rx_PRI(Player);
+		if(PRI==None || PRI.bIsScripted || PRI.bIsSpectator)
+			continue;
+		TeamIndex=PRI.GetTeamNum();
+		if(TeamIndex>TEAM_NOD)
+			continue;
+		++CachedTeamPlayerCounts[TeamIndex];
+		CachedSortedPlayers.AddItem(PRI);
+	}
+	bRosterSorted=false;
+	NextScoreboardCacheTime = RenxHud.WorldInfo.TimeSeconds + (bShowFullScoreboard ? 0.25 : 0.5);
+}
+
+function RefreshScoreboardCache(Rx_GRI GRI)
+{
+	if(GRI==None)
+		return;
+	RefreshRoster(GRI);
+	if(bRosterSorted)
+		return;
 	CachedSortedPlayers.Sort(SortCanvasPRI);
 	RankedPlayerCount = CachedSortedPlayers.Length;
 	PlayerPosition = CachedSortedPlayers.Find(RenxHud.PlayerOwner.PlayerReplicationInfo) + 1;
-	NextScoreboardCacheTime = RenxHud.WorldInfo.TimeSeconds + (bShowFullScoreboard ? 0.25 : 0.5);
+	bRosterSorted=true;
 }
 
 function int GetTeamScore(Rx_GRI GRI, int TeamIndex)
@@ -645,10 +671,7 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 		return;
 	TeamIndex=RenxHud.PlayerOwner.GetTeamNum();
 	RefreshScoreboardCache(GRI);
-	OverviewPlayers=0;
-	for(I=0;I<CachedSortedPlayers.Length;++I)
-		if(CachedSortedPlayers[I]!=None && CachedSortedPlayers[I].GetTeamNum()==TeamIndex)
-			++OverviewPlayers;
+	OverviewPlayers=TeamIndex<=TEAM_NOD ? CachedTeamPlayerCounts[TeamIndex] : 0;
 	OverviewRows=RosterCapacity(H-44*S,S,16);
 	FirstOverviewRow=Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
 	RowH=FMin(16*S,(H-44*S)/Clamp(OverviewPlayers,1,OverviewRows));
@@ -659,12 +682,12 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 	DrawTextAt("CLASS",X+W*0.46,Y+25*S,C,0.41*S,0);
 	DrawTextAt("VEHICLE",X+W*0.74,Y+25*S,C,0.41*S,0,W*0.24);
 	Row=0;
-	for(I=0;I<CachedSortedPlayers.Length;++I)
+	for(I=0;I<CachedSortedPlayers.Length && Row<FirstOverviewRow+OverviewRows;++I)
 	{
 		PRI=Rx_PRI(CachedSortedPlayers[I]);
 		if(PRI==None || PRI.GetTeamNum()!=TeamIndex)
 			continue;
-		if(Row>=FirstOverviewRow && Row<FirstOverviewRow+OverviewRows)
+		if(Row>=FirstOverviewRow)
 		{
 			VehicleClass=class<Rx_Vehicle>(PRI.GetPawnVehicleClass());
 			FamilyClass=class<Rx_FamilyInfo>(PRI.CharClassInfo);
@@ -1221,28 +1244,11 @@ function DrawMatchInfo()
 	if(GRI.Teams.Length>1 && Rx_TeamInfo(GRI.Teams[1])!=None)
 		DrawTextAt(string(Rx_TeamInfo(GRI.Teams[1]).GetDisplayRenScore()),
 			X+W-21*S,Y+2*S,NodColor,0.50*S,1,41*S);
-	RefreshTeamPlayerCounts();
+	RefreshRoster(GRI);
 	DrawTextAt(string(CachedTeamPlayerCounts[TEAM_GDI]),X+21*S,Y+18*S,GDIColor,0.36*S,1);
 	DrawTextAt(string(CachedTeamPlayerCounts[TEAM_NOD]),X+W-21*S,Y+18*S,NodColor,0.36*S,1);
 	DrawTextAt(GameState,X+W*0.5,Y+1*S,ColorWhite,0.40*S,1,W-TeamW*2);
 	DrawTextAt(TimerText,X+W*0.5,Y+14*S,ColorWhite,0.52*S,1,W-TeamW*2);
-}
-
-function RefreshTeamPlayerCounts()
-{
-	local PlayerReplicationInfo PRI;
-
-	if(RenxHud.WorldInfo.TimeSeconds<NextTeamCountRefreshTime)
-		return;
-	CachedTeamPlayerCounts[TEAM_GDI]=0;
-	CachedTeamPlayerCounts[TEAM_NOD]=0;
-	foreach RenxHud.WorldInfo.GRI.PRIArray(PRI)
-	{
-		if(Rx_PRI(PRI)!=None && !PRI.bIsSpectator && !Rx_PRI(PRI).bIsScripted
-			&& PRI.GetTeamNum()>=TEAM_GDI && PRI.GetTeamNum()<=TEAM_NOD)
-			++CachedTeamPlayerCounts[PRI.GetTeamNum()];
-	}
-	NextTeamCountRefreshTime=RenxHud.WorldInfo.TimeSeconds+0.5;
 }
 
 function DrawPersonalScore()
@@ -2144,7 +2150,7 @@ function DrawVote()
 	local string Counts;
 	local string YesKey, NoKey;
 	local float S, W, X, Y;
-	local int SecondsLeft, TotalVotes;
+	local int TotalVotes;
 	local Rx_PlayerInput RxPI;
 	local Color TeamColor;
 
@@ -2168,9 +2174,8 @@ function DrawVote()
 	}
 	if(YesKey=="") YesKey="F1";
 	if(NoKey=="") NoKey="F2";
-	SecondsLeft=Max(0,FCeil(VoteExpireTime-RenxHud.WorldInfo.TimeSeconds));
 	Counts="["$YesKey$"] YES "$VoteYes$"    ["$NoKey$"] NO "$VoteNo
-		$"    NEEDED "$VoteNeeded$"    "$SecondsLeft$"s";
+		$"    NEEDED "$VoteNeeded$"    "$VoteSecondsLeft$"s";
 	DrawTextAt(Counts, X+W*0.5, Y+40*S, NeutralColor, 0.44*S, 1,W-18*S);
 	TotalVotes=Max(1,VoteNeeded);
 	DrawBar(X+7*S,Y+55*S,(W-16*S)*0.5,3*S,VoteYes,TotalVotes,HealthColor);
@@ -2363,8 +2368,12 @@ function DrawSideMenu()
 	local string Title, Key, Caption;
 	local Color C, Ink, KeyColor;
 	local bool bSelected, bDisabled;
+	local Rx_Controller PC;
 
-	if((!bShowSideMenu && !bShowHelp) || RenxHud.PlayerOwner.IsInState('Dead'))
+	if(!bShowSideMenu && !bShowHelp)
+		return;
+	PC = Rx_Controller(RenxHud.PlayerOwner);
+	if(PC == None || (PC.IsInState('Dead') && !PC.IsVoteMenuEnabled()))
 		return;
 
 	S = GetScale();
