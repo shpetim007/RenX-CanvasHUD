@@ -6,7 +6,7 @@ available through the [renderer setting](../README.md#switch-renderers).
 
 | Default control | Action |
 | --- | --- |
-| Tab | Show team rosters, scores and building status |
+| Hold Tab | Check both teams and their bases while moving. Release to return to the normal HUD. |
 | M | Open the tactical overview with map markers, team roster and unit counts |
 | K | Toggle the compact standings panel |
 | Wheel or Page Up and Page Down | Scroll a long roster or the map ballot under the pointer |
@@ -16,6 +16,26 @@ available through the [renderer setting](../README.md#switch-renderers).
 
 The [main menu](main-menu.md) and pause menu share video, audio, input and
 interface settings. Bindings can differ between player profiles.
+
+## Reading the HUD
+
+The mint needle points where you are looking. It stays upright on the
+rotating minimap and turns on the north-up overview. On foot, the small
+white center marks your position. In a vehicle, the silhouette follows
+the hull, so you can look to one side and still see which way the vehicle
+faces. Smaller dots show visible infantry contacts.
+
+Tab, M and **Escape → Scoreboard** use the same base display. Team names
+identify the bases. The fraction counts standing buildings. Below each
+icon, the upper blue bar shows armor, when present, and the lower green
+bar shows health. The green bar under **Harvester** tracks its health.
+A destroyed building shows its status or rebuild timer.
+
+Commanders can start a team message with `/C` or `/R`. A pink message
+appears above the reticle for about 4 or 8 seconds respectively, including
+the fade. A new order replaces the previous one there. Both stay in the
+chat history. Only messages the server identifies as commander chat
+trigger this display.
 
 ## Which code runs
 

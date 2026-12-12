@@ -5,9 +5,10 @@ The menu uses the SDK scene, logo, menu sounds, version and local player name.
 The game creates `Rx_HUD_CanvasFrontEnd` in place of starting the GFx front-end
 movie. The Scaleform setting still opens the original movie.
 
-Click the top navigation, or use directional keys and Enter. Esc backs out
-of the current page or prompt. Exit requires confirmation. Extras scrolls
-the credits from the SDK and offers a link to Totem Arts. The front end
+Click the top navigation, or use directional keys and Enter. A blue line
+marks the hovered or focused option. A red line marks the open page.
+Esc backs out of the current page or prompt. Exit requires confirmation.
+Extras scrolls the credits from the SDK and offers a link to Totem Arts. The front end
 reads returned connection errors and shows an update notice when the SDK
 reports a version mismatch.
 

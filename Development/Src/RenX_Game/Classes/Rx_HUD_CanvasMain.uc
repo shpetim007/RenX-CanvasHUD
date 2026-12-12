@@ -30,6 +30,9 @@ struct OverviewCountRow
 };
 
 var array<CanvasHUDMessage> Messages;
+var string CommanderName, CommanderText;
+var array<string> CommanderLines;
+var float CommanderExpires, CommanderWrapWidth, CommanderTextScale, CommanderWidth;
 var array<MenuOption> MenuOptions;
 var array<string> HelpLines;
 
@@ -63,6 +66,7 @@ var FontRenderInfo HUDTextRenderInfo;
 var Font HUDFont;
 var float TextScale;
 var int FirstOverviewRow, OverviewRows, OverviewPlayers;
+var float OverviewUnit;
 var int BleedEffect;
 var float BleedUntil;
 var Weapon LoadingOwner;
@@ -88,7 +92,7 @@ var float NextBuildingCacheTime;
 var bool bBuildingCacheReady;
 var Pawn CachedWeaponOwner;
 var array<Rx_Weapon> CachedWeapons;
-var float NextWeaponCacheTime;
+var float NextWeaponCacheTime, WeaponWheelTop;
 var array<PlayerReplicationInfo> CachedSortedPlayers;
 var float NextScoreboardCacheTime;
 var array<OverviewCountRow> CachedCharacterRows;
@@ -155,6 +159,12 @@ function Update(float DeltaTime, Rx_HUD HUD)
 			Messages.Remove(i, 1);
 	}
 
+	if(CommanderText!="" && CommanderExpires<=HUD.WorldInfo.TimeSeconds)
+	{
+		CommanderText="";
+		CommanderName="";
+		CommanderLines.Length=0;
+	}
 	if(VoteExpireTime > 0 && VoteExpireTime <= HUD.WorldInfo.TimeSeconds)
 	{
 		VoteText = "";
@@ -239,6 +249,56 @@ function AddMessage(string InText, optional float LifeTime = 8.0, optional byte 
 
 	while(Messages.Length > 24)
 		Messages.Remove(0, 1);
+}
+
+function ShowCommanderMessage(string SenderName, string Body, int Frames)
+{
+	// Rx_GFxHud.AddCTextMessage uses frames 3..253 of the 30 fps HUD movie.
+	// Replace an older callout immediately. Both remain in team chat history.
+	CommanderName=SenderName;
+	CommanderText=Body;
+	CommanderExpires=RenxHud.WorldInfo.TimeSeconds+Min(Frames,250)/30.0;
+	CommanderLines.Length=0;
+}
+
+function DrawCommanderMessage()
+{
+	local int I;
+	local float S, X, Y, W, H, Width, Opacity, XL, YL;
+	local Color Pink;
+
+	if(CommanderText=="")
+		return;
+	S=FMin(GetScale()*LayoutMessageScale,FMin(Canvas.SizeX/970.0,Canvas.SizeY/610.0));
+	Width=FMin(760*S,Canvas.SizeX*0.72);
+	Canvas.Font=HUDFont;
+	if(CommanderLines.Length==0 || CommanderWrapWidth!=Width || CommanderTextScale!=S)
+	{
+		CommanderTextScale=S;
+		CommanderWrapWidth=Width;
+		class'Rx_HUD_CanvasView'.static.WrapText(Canvas,CommanderText,Width,0.80*S*TextScale,CommanderLines,6);
+		CommanderWidth=230*S;
+		for(I=0;I<CommanderLines.Length;++I)
+		{
+			Canvas.TextSize(CommanderLines[I],XL,YL,0.80*S*TextScale,0.80*S*TextScale);
+			CommanderWidth=FMax(CommanderWidth,XL);
+		}
+	}
+
+	// Grow upwards, leaving the reticle and interaction hints clear.
+	Opacity=FClamp((CommanderExpires-RenxHud.WorldInfo.TimeSeconds)/0.5,0,1);
+	X=Canvas.SizeX*0.5;
+	W=CommanderWidth+40*S;
+	H=(32+28*CommanderLines.Length)*S;
+	Y=Canvas.SizeY*0.40-H;
+	Pink=MakeColor(255,110,166,byte(255*Opacity));
+	DrawAccent(X-W*0.5,Y,W,H,MakeColor(10,7,17,byte(182*Opacity)));
+	DrawAccent(X-W*0.5,Y,2*S,H,Pink);
+	DrawAccent(X+W*0.5-2*S,Y,2*S,H,Pink);
+	DrawTextAt("COMMANDER   /   "$Caps(CommanderName),X,Y+5*S,
+		MakeColor(255,216,229,byte(255*Opacity)),0.46*S,1,W-22*S);
+	for(I=0;I<CommanderLines.Length;++I)
+		DrawTextAt(CommanderLines[I],X,Y+(23+28*I)*S,Pink,0.80*S,1,Width);
 }
 
 function SetGameplayTip(string InText)
@@ -334,7 +394,7 @@ function Draw()
 	{
 		MapRenderer.MinimapSize = 0;
 		if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bMinimap)
-			MapRenderer.DrawMinimap(GetDisplayPawn());
+			MapRenderer.DrawMinimap(GetMapPawn());
 	}
 	if(RenxHud.SystemSettingsHandler == None || RenxHud.SystemSettingsHandler.bTeamInfo)
 	{
@@ -432,77 +492,90 @@ function int SortCanvasPRI(coerce PlayerReplicationInfo A, coerce PlayerReplicat
 function DrawOverviewMap()
 {
 	local Pawn CenterPawn;
-	local float S, MapSize, X, Y, BuildingY, BuildingH, RosterW, LeftX;
+	local float S, MapSize, X, Y, BaseY, BaseW, RosterW, LeftX, Width, Gap;
+	local float PadX, PadY, AvailableW, AvailableH;
+	local string CloseKey, Caption;
 
-	CenterPawn = GetDisplayPawn();
+	CenterPawn=GetMapPawn();
+	S=FMin(GetScale(),FMin(Canvas.SizeY/660.0,Canvas.SizeX/945.0));
+	OverviewUnit=S;
+	Gap=9*S;
+	PadX=FMin(Canvas.SizeX*0.15,(14+FMax(0,LayoutHorizontalSafeZone))*S);
+	PadY=FMin(Canvas.SizeY*0.15,(9+FMax(0,LayoutVerticalSafeZone))*S);
+	AvailableW=Canvas.SizeX-2*PadX;
+	AvailableH=Canvas.SizeY-2*PadY-103*S;
+	MapSize=FMin(FMin(AvailableH,AvailableW*0.64),Canvas.SizeY*0.86*LayoutGlobalScale*LayoutOverviewScale);
+	RosterW=FMin(AvailableW-MapSize-Gap,FMax(380*S,MapSize*0.71));
+	Width=RosterW+Gap+MapSize;
+	LeftX=FClamp((Canvas.SizeX-Width)*0.5+LayoutHorizontalOffset*S,PadX,Canvas.SizeX-PadX-Width);
+	X=LeftX+RosterW+Gap;
+	Y=PadY+34*S+FClamp((AvailableH-MapSize)*0.5+LayoutVerticalOffset*S,0,AvailableH-MapSize);
 
-	S = GetScale();
-	Canvas.SetDrawColor(0,4,10,154);
-	Canvas.SetPos(0,0);
-	Canvas.DrawRect(Canvas.SizeX,Canvas.SizeY);
-	Y = FMax(24*S,(29+LayoutVerticalSafeZone+LayoutVerticalOffset)*S);
-	MapSize = FMin(Canvas.SizeY*0.88,Canvas.SizeX*0.667)*LayoutGlobalScale*LayoutOverviewScale;
-	// Reserve usable widths for the roster even at 125% HUD scale.
-	MapSize = FMin(MapSize,Canvas.SizeX*0.66-2*LayoutHorizontalSafeZone*S);
-	MapSize = FMin(MapSize,Canvas.SizeY-Y-(56+LayoutVerticalSafeZone)*S);
-	RosterW = FMin(Canvas.SizeX-MapSize-(46+2*LayoutHorizontalSafeZone)*S,FMax(350*S,MapSize*0.64));
-	LeftX = (Canvas.SizeX-RosterW-MapSize-14*S)*0.5+LayoutHorizontalOffset*S;
-	X = LeftX+RosterW+14*S;
-	DrawTextAt("TACTICAL OVERVIEW",X+MapSize*0.5,Y-26*S,ColorWhite,0.68*S,1,MapSize);
+	DrawAccent(0,0,Canvas.SizeX,Canvas.SizeY,MakeColor(2,7,13,125));
+	DrawTextAt("TACTICAL OVERVIEW",LeftX,Y-31*S,ColorWhite,0.64*S,0,RosterW);
+	DrawTextAt(Caps(RenxHud.WorldInfo.GetMapName(true))$"    /    "$MatchClock,X,Y-27*S,
+		MakeColor(198,226,241,255),0.50*S,0,MapSize*0.52);
 	if(MapRenderer!=None && MapRenderer.CanDrawMap(CenterPawn,true))
 		MapRenderer.DrawOverview(CenterPawn,X,Y,MapSize);
 	else
 	{
-		DrawPanel(X,Y,MapSize,MapSize,PanelColor);
+		DrawRosterPanel(X,Y,MapSize,MapSize);
 		DrawTextAt("MAP DATA UNAVAILABLE",X+MapSize*0.5,Y+MapSize*0.5-12*S,NeutralColor,0.61*S,1,MapSize-12*S);
 	}
+
 	DrawOverviewRoster(LeftX,Y,RosterW,MapSize);
-	BuildingY = Y+MapSize+5*S;
-	BuildingH = FMin(72*S,Canvas.SizeY-BuildingY-(7+LayoutVerticalSafeZone)*S);
-	DrawOverviewBuildingRows(X,BuildingY,MapSize,BuildingH);
+	CloseKey=BoundKey("GBA_ToggleOverviewMap");
+	Caption=(OverviewPlayers>OverviewRows ? "PGUP / PGDN    " : "")$(CloseKey=="" ? "[ESC]" : CloseKey)$"  CLOSE";
+	DrawTextAt(Caption,X+MapSize,Y-26*S,ColorWhite,0.45*S,2,MapSize*0.46);
+
+	RefreshBuildingCache();
+	BaseY=Y+MapSize+Gap;
+	BaseW=(Width-Gap)*0.5;
+	DrawRosterPanel(LeftX,BaseY,BaseW,60*S);
+	DrawRosterPanel(LeftX+BaseW+Gap,BaseY,BaseW,60*S);
+	DrawBaseStatus(TEAM_GDI,CachedGDIBuildings,LeftX,BaseY,BaseW,60*S,S);
+	DrawBaseStatus(TEAM_NOD,CachedNodBuildings,LeftX+BaseW+Gap,BaseY,BaseW,60*S,S);
 }
 
 function DrawOverviewRoster(float X, float Y, float W, float H)
 {
-	local float S, PlayerH, BottomY, BottomH, Gap, CharacterW;
-	local string CloseKey;
+	local float PlayerH, Gap, CharacterW, CountH;
 
-	S=GetScale();
-	Gap=5*S;
-	PlayerH=H*0.59;
-	BottomY=Y+PlayerH+Gap;
-	BottomH=H-PlayerH-Gap;
-	CharacterW=(W-Gap)*0.56;
+	Gap=8*OverviewUnit;
+	CharacterW=(W-Gap)*0.54;
 	if(RenxHud.PlayerOwner.GetTeamNum()>TEAM_NOD ||
 		(RenxHud.PlayerOwner.PlayerReplicationInfo!=None && RenxHud.PlayerOwner.PlayerReplicationInfo.bOnlySpectator))
 		DrawSpectatorRoster(X,Y,W,H);
 	else
 	{
+		RefreshOverviewCountRows();
+		// Fit both catalogues on the same baseline grid. Reserve at least
+		// half the side panel for player rows when a map has extra classes.
+		CountH=FMin(H*0.5,(34+16*Max(CachedCharacterRows.Length,CachedVehicleRows.Length))*OverviewUnit);
+		PlayerH=H-Gap-CountH;
 		DrawOverviewPlayerTable(X,Y,W,PlayerH);
-		DrawOverviewCountTables(X,BottomY,CharacterW,W-CharacterW-Gap,BottomH,Gap);
+		DrawOverviewCountTable(X,Y+PlayerH+Gap,CharacterW,H-PlayerH-Gap,"INFANTRY",CachedCharacterRows);
+		DrawOverviewCountTable(X+CharacterW+Gap,Y+PlayerH+Gap,W-CharacterW-Gap,H-PlayerH-Gap,"VEHICLES",CachedVehicleRows);
 	}
-	if(UDKPlayerInput(RenxHud.PlayerOwner.PlayerInput)!=None)
-		CloseKey = Caps(UDKPlayerInput(RenxHud.PlayerOwner.PlayerInput).GetUDKBindNameFromCommand("GBA_ToggleOverviewMap"));
-	if(CloseKey=="" || CloseKey=="NONE")
-		CloseKey = "ESC";
-	DrawTextAt("[ "$CloseKey$" ]  CLOSE OVERVIEW",X+3*S,Y+H+9*S,NeutralColor,0.46*S,0,W*0.75);
-	if(OverviewPlayers>OverviewRows)
-		DrawTextAt("PGUP / PGDN",X+W-3*S,Y+H+9*S,ColorWhite,0.44*S,2,W*0.23);
 }
 
 function DrawRosterPanel(float X, float Y, float W, float H)
 {
-	DrawAccent(X,Y,W,H,MakeColor(2,16,31,217));
-	Canvas.SetDrawColor(48,99,132,210);
-	Canvas.SetPos(X,Y);
-	Canvas.DrawBox(W,H);
+	DrawAccent(X,Y,W,H,MakeColor(4,15,24,198));
 }
 
-function string OverviewRosterTitle(string Title)
+function DrawRosterHeading(string Title, float X, float Y, float W, Color C)
 {
+	local float S;
+	local string RangeText;
+
+	S=OverviewUnit;
+	RangeText=string(OverviewPlayers)$(OverviewPlayers==1 ? " PLAYER" : " PLAYERS");
 	if(OverviewPlayers>OverviewRows)
-		Title $= "    "$string(FirstOverviewRow+1)$"-"$Min(FirstOverviewRow+OverviewRows,OverviewPlayers)$" / "$OverviewPlayers;
-	return Title;
+		RangeText=string(FirstOverviewRow+1)$"-"$Min(FirstOverviewRow+OverviewRows,OverviewPlayers)$" / "$OverviewPlayers;
+	DrawTextAt(Title,X+10*S,Y+5*S,C,0.54*S,0,W*0.61);
+	DrawTextAt(RangeText,X+W-10*S,Y+7*S,ColorWhite,0.45*S,2,W*0.32);
+	DrawAccent(X+10*S,Y+27*S,W-20*S,FMax(S,1),MakeColor(139,186,205,88));
 }
 
 function DrawSpectatorRoster(float X, float Y, float W, float H)
@@ -517,15 +590,13 @@ function DrawSpectatorRoster(float X, float Y, float W, float H)
 	if(GRI==None)
 		return;
 	RefreshScoreboardCache(GRI);
-	S = GetScale();
+	S = OverviewUnit;
 	RowH = 20*S;
 	OverviewRows = Max(1,int((H-55*S)/RowH));
 	OverviewPlayers = CachedSortedPlayers.Length;
 	FirstOverviewRow = Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
 	DrawRosterPanel(X,Y,W,H);
-	DrawAccent(X,Y,W,2*S,NeutralColor);
-	DrawTextAt(OverviewRosterTitle("SPECTATOR  /  BOTH TEAMS"),X+W*0.5,Y+6*S,NeutralColor,0.52*S,1,W-12*S);
-	DrawAccent(X,Y+27*S,W,S,NeutralColor);
+	DrawRosterHeading("SPECTATOR   /   BOTH TEAMS",X,Y,W,NeutralColor);
 	DrawTextAt("PLAYER",X+8*S,Y+31*S,ColorWhite,0.43*S,0);
 	DrawTextAt("SCORE",X+W*0.68,Y+31*S,ColorWhite,0.43*S,2,W*0.2);
 	DrawTextAt("K",X+W*0.83,Y+31*S,ColorWhite,0.43*S,2);
@@ -549,66 +620,58 @@ function DrawSpectatorRoster(float X, float Y, float W, float H)
 function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 {
 	local Rx_GRI GRI;
-	local Rx_PRI RPRI;
-	local PlayerReplicationInfo PRI;
+	local Rx_PRI PRI;
 	local class<Rx_Vehicle> VehicleClass;
 	local class<Rx_FamilyInfo> FamilyClass;
-	local int i, Row, MaxRows;
-	local float S, RowH;
+	local int I, Row, TeamIndex;
+	local float S, RowH, RowY;
 	local string ClassText, VehicleText;
 	local Color C;
+	local bool bLocal;
 
-	GRI = Rx_GRI(RenxHud.WorldInfo.GRI);
-	if(GRI == None || W < 120)
+	GRI=Rx_GRI(RenxHud.WorldInfo.GRI);
+	S=OverviewUnit;
+	if(GRI==None || W<120*S)
 		return;
-	S = GetScale();
-	RowH = 17*S;
-	MaxRows=Max(1,int((H-50*S)/RowH));
-	OverviewRows=MaxRows;
+	RowH=18*S;
+	OverviewRows=Max(1,int((H-53*S)/RowH));
+	TeamIndex=RenxHud.PlayerOwner.GetTeamNum();
+	RefreshScoreboardCache(GRI);
 	DrawRosterPanel(X,Y,W,H);
-	C=RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
-	DrawAccent(X,Y,W,3*S,C);
-	DrawAccent(X,Y+27*S,W,1*S,C);
-	DrawTextAt("PLAYER",X+6*S,Y+30*S,C,0.42*S,0);
-	DrawTextAt("$",X+W*0.43,Y+30*S,C,0.42*S,2);
-	DrawTextAt("CLASS",X+W*0.70,Y+30*S,C,0.42*S,2);
-	DrawTextAt("VEHICLE",X+W-5*S,Y+30*S,C,0.42*S,2);
+	C=MakeColor(151,187,205,255);
+	DrawTextAt("PLAYER",X+10*S,Y+31*S,C,0.41*S,0);
+	DrawTextAt("CR",X+W*0.43,Y+31*S,C,0.41*S,2);
+	DrawTextAt("CLASS",X+W*0.46,Y+31*S,C,0.41*S,0);
+	DrawTextAt("VEHICLE",X+W*0.74,Y+31*S,C,0.41*S,0,W*0.24);
 	Row=0;
-	for(i=0;i<GRI.PRIArray.Length;++i)
+	for(I=0;I<CachedSortedPlayers.Length;++I)
 	{
-		PRI=GRI.PRIArray[i];
-		RPRI=Rx_PRI(PRI);
-		if(RPRI==None || PRI.bIsSpectator || RPRI.bIsScripted
-			|| PRI.GetTeamNum()!=RenxHud.PlayerOwner.GetTeamNum())
+		PRI=Rx_PRI(CachedSortedPlayers[I]);
+		if(PRI==None || PRI.GetTeamNum()!=TeamIndex)
 			continue;
-		VehicleClass=class<Rx_Vehicle>(RPRI.GetPawnVehicleClass());
-		FamilyClass=class<Rx_FamilyInfo>(RPRI.CharClassInfo);
-		ClassText=FamilyClass!=None ? FamilyClass.default.UIString : "";
-		if(RPRI.isSpy())
-			ClassText="[SPY] "$ClassText;
-		VehicleText=VehicleClass!=None ? VehicleClass.default.UIString : "";
-		if(Row>=FirstOverviewRow && Row<FirstOverviewRow+MaxRows)
+		if(Row>=FirstOverviewRow && Row<FirstOverviewRow+OverviewRows)
 		{
-			C=PRI==RenxHud.PlayerOwner.PlayerReplicationInfo ? NeutralColor
-				: (PRI.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor);
-			if((Row&1)==1)
-			{
-				C.A=12;
-				DrawAccent(X+2*S,Y+48*S+(Row-FirstOverviewRow)*RowH,W-4*S,RowH,C);
-				C=PRI==RenxHud.PlayerOwner.PlayerReplicationInfo ? NeutralColor
-					: (PRI.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor);
-			}
-			DrawTextAt(PRI.GetHumanReadableName(),X+6*S,Y+48*S+(Row-FirstOverviewRow)*RowH,C,0.44*S,0,W*0.295);
-			DrawTextAt(string(int(RPRI.GetCredits())),X+W*0.43,Y+48*S+(Row-FirstOverviewRow)*RowH,ColorWhite,0.43*S,2,W*0.105);
-			DrawTextAt(ClassText,X+W*0.70,Y+48*S+(Row-FirstOverviewRow)*RowH,ColorWhite,0.43*S,2,W*0.245);
-			DrawTextAt(VehicleText,X+W-5*S,Y+48*S+(Row-FirstOverviewRow)*RowH,ColorWhite,0.43*S,2,W*0.245);
+			VehicleClass=class<Rx_Vehicle>(PRI.GetPawnVehicleClass());
+			FamilyClass=class<Rx_FamilyInfo>(PRI.CharClassInfo);
+			ClassText=FamilyClass!=None ? FamilyClass.default.UIString : "";
+			if(PRI.isSpy())
+				ClassText="[SPY] "$ClassText;
+			VehicleText=VehicleClass!=None ? VehicleClass.default.UIString : "";
+			RowY=Y+49*S+(Row-FirstOverviewRow)*RowH;
+			bLocal=PRI==RenxHud.PlayerOwner.PlayerReplicationInfo;
+			if(bLocal || (Row&1)==1)
+				DrawAccent(X,RowY,W,RowH,bLocal ? MakeColor(39,191,168,62) : MakeColor(124,181,216,16));
+			C=bLocal ? NeutralColor : ColorWhite;
+			DrawTextAt(PRI.GetHumanReadableName(),X+10*S,RowY,C,0.48*S,0,W*0.30);
+			DrawTextAt(string(int(PRI.GetCredits())),X+W*0.43,RowY,ColorWhite,0.46*S,2,W*0.10);
+			DrawTextAt(ClassText,X+W*0.46,RowY,ColorWhite,0.46*S,0,W*0.26);
+			DrawTextAt(VehicleText,X+W*0.74,RowY,ColorWhite,0.46*S,0,W*0.26-8*S);
 		}
 		++Row;
 	}
-	OverviewPlayers = Row;
-	FirstOverviewRow = Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
-	C = RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
-	DrawTextAt(OverviewRosterTitle("TEAM PLAYER TABLE"),X+W*0.5,Y+7*S,C,0.52*S,1,W-12*S);
+	OverviewPlayers=Row;
+	FirstOverviewRow=Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
+	DrawRosterHeading(TeamIndex==TEAM_GDI ? "GDI ROSTER" : "NOD ROSTER",X,Y,W,TeamIndex==TEAM_GDI ? GDIColor : NodColor);
 }
 
 function bool OverviewKey(name Key)
@@ -627,13 +690,6 @@ function bool OverviewKey(name Key)
 	Page = (Key=='PageUp' || Key=='PageDown') ? OverviewRows : 1;
 	FirstOverviewRow = Clamp(FirstOverviewRow+Direction*Page,0,OverviewPlayers-OverviewRows);
 	return true;
-}
-
-function DrawOverviewCountTables(float X, float Y, float CharacterW, float VehicleW, float H, float Gap)
-{
-	RefreshOverviewCountRows();
-	DrawOverviewCountTable(X,Y,CharacterW,H,CharacterW<145*GetScale() ? "CHARACTERS" : "CHARACTER OVERVIEW",CachedCharacterRows);
-	DrawOverviewCountTable(X+CharacterW+Gap,Y,VehicleW,H,VehicleW<122*GetScale() ? "VEHICLES" : "VEHICLE OVERVIEW",CachedVehicleRows);
 }
 
 function RefreshOverviewCountRows()
@@ -734,190 +790,197 @@ function DrawOverviewCountTable(float X, float Y, float W, float H,
 	string Title, array<OverviewCountRow> Rows)
 {
 	local int I;
-	local float S, RowH;
-	local string CountText;
-	local Color TeamColor;
+	local float S, RowH, RowY;
+	local Color C;
 
-	S=GetScale();
-	TeamColor=RenxHud.PlayerOwner.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
+	S=OverviewUnit;
 	DrawRosterPanel(X,Y,W,H);
-	DrawAccent(X,Y,W,2*S,TeamColor);
-	DrawTextAt("#",X+6*S,Y+4*S,TeamColor,0.43*S,0);
-	DrawTextAt(Title,X+22*S,Y+4*S,TeamColor,0.43*S,0,W-25*S);
-	DrawAccent(X,Y+21*S,W,1*S,TeamColor);
+	DrawTextAt(Title,X+10*S,Y+5*S,MakeColor(186,218,231,255),0.46*S,0,W-18*S);
+	DrawAccent(X+10*S,Y+24*S,W-20*S,FMax(S,1),MakeColor(139,186,205,88));
 	if(Rows.Length==0)
 		return;
-	RowH=FMin(17*S,(H-27*S)/Rows.Length);
+	RowH=(H-34*S)/Max(1,Max(CachedCharacterRows.Length,CachedVehicleRows.Length));
 	for(I=0;I<Rows.Length;++I)
 	{
-		CountText=string(Rows[I].Count);
-		DrawTextAt(CountText,X+10*S,Y+24*S+I*RowH,ColorWhite,RowH/35,1,18*S);
-		DrawTextAt(Rows[I].Label,X+22*S,Y+24*S+I*RowH,ColorWhite,RowH/35,0,W-27*S);
+		RowY=Y+29*S+I*RowH;
+		C=Rows[I].Count>0 ? ColorWhite : MakeColor(156,177,190,222);
+		DrawTextAt(Rows[I].Label,X+10*S,RowY,C,RowH/36,0,W-45*S);
+		DrawTextAt(string(Rows[I].Count),X+W-10*S,RowY,Rows[I].Count>0 ? NeutralColor : C,RowH/36,2,23*S);
 	}
 }
 
-function DrawOverviewBuildingRows(float X, float Y, float W, float H)
+// A single strip for each base, shared by the live scoreboard, pause and
+// tactical map. Team identity belongs in the label, not on each building.
+function DrawBaseStatus(int TeamIndex, array<Rx_Building> Buildings, float X, float Y,
+	float W, float H, float S)
 {
-	RefreshBuildingCache();
-	DrawOverviewBuildingTeamRow(CachedGDIBuildings,X,Y,W*0.5,H,false);
-	DrawOverviewBuildingTeamRow(CachedNodBuildings,X+W*0.5,Y,W*0.5,H,true);
-}
+	local int I, Count, Alive;
+	local float LabelW, CellW, StartX, MidY;
+	local Rx_TeamInfo Team;
+	local Rx_Vehicle Harvester;
+	local Color Tint;
 
-function DrawOverviewBuildingTeamRow(array<Rx_Building> Buildings,
-	float X, float Y, float W, float H, bool bRightAlign)
-{
-	local int I;
-	local float S, CellW, StartX, CellX;
-
-	if(Buildings.Length==0 || H<=8)
+	if(W<=0 || H<=0 || RenxHud.WorldInfo.GRI==None)
 		return;
-	S=GetScale();
-	CellW=FMin(66*S,(W-3*S)/Buildings.Length);
-	StartX=bRightAlign ? X+W-CellW*Buildings.Length : X;
+	if(TeamIndex<RenxHud.WorldInfo.GRI.Teams.Length)
+		Team=Rx_TeamInfo(RenxHud.WorldInfo.GRI.Teams[TeamIndex]);
 	for(I=0;I<Buildings.Length;++I)
+		if(IsBuildingReady(Buildings[I]))
+		{
+			++Count;
+			if(!Buildings[I].IsDestroyed())
+				++Alive;
+		}
+	if(Count==0 && (Team==None || !Team.bHasHarv))
+		return;
+
+	S=FMin(S,FMin(H/53,W/340));
+	Tint=TeamIndex==TEAM_GDI ? GDIColor : NodColor;
+	LabelW=83*S;
+	MidY=Y+H*0.5;
+	DrawTextAt(TeamIndex==TEAM_GDI ? "GDI BASE" : "NOD BASE",X+12*S,MidY-17*S,
+		Tint,0.42*S,0,LabelW-14*S);
+	DrawTextAt(Alive$" / "$Count,X+12*S,MidY-2*S,ColorWhite,0.54*S,0,LabelW-14*S);
+	if(Team!=None && Team.bHasHarv)
 	{
-		CellX=StartX+I*CellW;
-		DrawBuildingStatusCell(Buildings[I],CellX,Y,CellW-3*S,H,S);
+		Harvester=Team.CurrentHarvester;
+		DrawTextAt("HARVESTER",X+W-12*S,MidY-19*S,MakeColor(157,188,202,255),0.40*S,2,LabelW-14*S);
+		DrawTextAt(Harvester==None ? "DOWN" : "ACTIVE",X+W-12*S,MidY-4*S,
+			Harvester==None ? NodColor : ColorWhite,0.50*S,2,LabelW-14*S);
+		if(Harvester!=None && Harvester.HealthMax>0)
+			DrawBar(X+W-72*S,Round(MidY+15*S),60*S,FMax(1,Round(2*S))+2,
+				Harvester.Health,Harvester.HealthMax,MakeColor(110,222,115,255));
 	}
+	if(Count==0)
+		return;
+
+	CellW=FMin(61*S,(W-2*LabelW)/Count);
+	StartX=X+(W-CellW*Count)*0.5;
+	for(I=0;I<Buildings.Length;++I)
+		if(IsBuildingReady(Buildings[I]))
+		{
+			DrawBuildingStatusCell(Buildings[I],StartX,Y,CellW,H,S);
+			StartX+=CellW;
+		}
 }
 
 function DrawBuildingStatusCell(Rx_Building B, float X, float Y,
 	float W, float H, float S)
 {
-	local float IconSize, ArtworkSize, HealthPct, ArmorPct;
-	local Color C, IconColor, ArtworkColor;
+	local float Size, MidX, IconY, BarY, BarH, Gap, HealthPct, ArmorPct;
+	local int MaxHealth, MaxArmor;
+	local bool bDestroyed, bOffline;
+	local Color ArtColor;
 	local string StateText;
 	local Texture2D StatusTexture;
+	local Texture Fallback;
 
-	if(B==None || W<=8 || H<=12)
+	if(!IsBuildingReady(B) || W<=8 || H<=12)
 		return;
-	C=B.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
-	IconColor=C;
-	ArtworkColor=ColorWhite;
-	if(B.GetTeamNum()==TEAM_GDI)
-	{
-		// Keep GDI building artwork yellow-gold instead of the darker
-		// orange used by compact score accents.
-		IconColor.R=255; IconColor.G=222; IconColor.B=60; IconColor.A=255;
-	}
-	if(B.IsDestroyed())
-	{
-		IconColor.R=125; IconColor.G=128; IconColor.B=132; IconColor.A=230;
-		// The shipped overview has no separate destroyed silo artwork.
-		if(Rx_Building_TeamSilo_GDI(B)!=None || Rx_Building_TeamSilo_Nod(B)!=None)
-			ArtworkColor=IconColor;
-		if(B.GetRevivalTime()>0
-			|| (B.BuildingInternals!=None && B.BuildingInternals.GetReviveIsAvailable()))
-			StateText=B.GetTimerString(B.GetRevivalTime());
-		else
-			StateText="DESTROYED";
-	}
-	else
-	{
-		HealthPct=B.GetMaxHealth()>0
-			? FClamp(float(B.GetHealth())/B.GetMaxHealth(),0.0,1.0) : 0.0;
-		ArmorPct=B.GetMaxArmor()>0
-			? FClamp(float(B.GetArmor())/B.GetMaxArmor(),0.0,1.0) : 0.0;
-	}
-	if(!B.IsDestroyed() && Rx_Building_Defense(B)!=None && Rx_Building_Defense(B).bDisabled)
-	{
-		StateText = "OFFLINE";
-		ArtworkColor = MakeColor(142,152,164,212);
-	}
-	IconSize=FMin(40*S,FMin(W-7*S,H-22*S));
-	ArtworkSize=IconSize*2.0;
+	bDestroyed=B.IsDestroyed();
+	bOffline=!bDestroyed && Rx_Building_Defense(B)!=None && Rx_Building_Defense(B).bDisabled;
+	BarH=FMax(1,Round(2*S));
+	Gap=FMax(1,Round(S));
+	Size=FMin(44*S,FMin(W-6*S,H-12*S));
+	MidX=X+W*0.5;
+	IconY=Y+(H-Size-8*S)*0.5;
+	BarY=Round(IconY+Size+S);
+	ArtColor=ColorWhite;
+	if(bOffline)
+		ArtColor.A=140;
+
 	StatusTexture=GetBuildingStatusTexture(B);
-	DrawPanel(X,Y,W,H,PanelColor);
-	DrawAccent(X,Y,W,2*S,C);
-	if(StateText!="")
-		DrawTextAt(StateText,X+W*0.5,Y+2*S,IconColor,0.32*S,1,W-2*S);
 	if(StatusTexture!=None)
-		DrawTextureAspect(StatusTexture,X+(W-ArtworkSize)*0.5,
-			Y+10*S-(ArtworkSize-IconSize)*0.5,
-			ArtworkSize,ArtworkSize,ArtworkColor);
+	{
+		// The middle half of the SDK image holds the icon. Trim the glow
+		// margins and the baked caption so adjacent cells never overlap.
+		DrawTextureRegionAspect(StatusTexture,MidX-Size*0.5,IconY,Size,Size,
+			0.225,0.225,0.55,0.55,ArtColor);
+	}
 	else if(B.IconTexture!=None)
-		DrawTextureAspect(B.IconTexture,X+(W-IconSize)*0.5,Y+10*S,
-			IconSize,IconSize,IconColor);
+	{
+		Fallback=B.IconTexture;
+		if(Rx_Building_TeamSilo_GDI(B)!=None || Rx_Building_TeamSilo_Nod(B)!=None)
+			Fallback=Texture2D'RenXHud.T_Tech_Silo';
+		if(bDestroyed)
+			ArtColor.A=100;
+		DrawTextureAspect(Fallback,MidX-Size*0.5,IconY,Size,Size,ArtColor);
+	}
 	else
-		DrawTextAt(Left(Caps(B.GetBuildingName()),7),X+W*0.5,Y+18*S,
-			IconColor,0.28*S,1);
-	DrawBar(X+3*S,Y+H-10*S,W-6*S,4*S,HealthPct,1,C);
-	DrawBar(X+3*S,Y+H-5*S,W-6*S,3*S,ArmorPct,1,ArmorColor);
+		DrawTextAt(Caps(B.GetBuildingName()),MidX,IconY+Size*0.25,ArtColor,0.37*S,1,W-3*S);
+
+	if(bDestroyed || bOffline)
+	{
+		StateText=bOffline ? "OFFLINE" : "DESTROYED";
+		if(bDestroyed && (B.GetRevivalTime()>0
+			|| (B.BuildingInternals!=None && B.BuildingInternals.GetReviveIsAvailable())))
+			StateText=B.GetTimerString(B.GetRevivalTime());
+		DrawAccent(MidX-W*0.48,BarY-14*S,W*0.96,14*S,MakeColor(6,13,20,222));
+		DrawTextAt(StateText,MidX,BarY-14*S,bOffline ? GDIColor : ColorWhite,0.37*S,1,W-3*S);
+		if(bDestroyed)
+			return;
+	}
+
+	// GetMaxHealth includes armor. The Airstrip delegates health and armor
+	// to its tower but doesn't override GetTrueMaxHealth itself.
+	MaxHealth=Rx_Building_Airstrip(B)!=None ? Rx_Building_Airstrip(B).AirTowerInternals.GetTrueMaxHealth()
+		: B.GetTrueMaxHealth();
+	MaxArmor=B.GetMaxArmor();
+	HealthPct=FClamp(float(B.GetHealth())/Max(1,MaxHealth),0,1);
+	ArmorPct=FClamp(float(B.GetArmor())/Max(1,MaxArmor),0,1);
+	X=Round(MidX-Size*0.5);
+	DrawAccent(X-1,BarY-1,Size+2,(MaxArmor>0 ? 2*BarH+Gap : BarH)+2,MakeColor(0,6,11,230));
+	if(MaxArmor>0)
+	{
+		DrawAccent(X,BarY,Size,BarH,MakeColor(35,64,80,255));
+		if(ArmorPct>0)
+			DrawAccent(X,BarY,Size*ArmorPct,BarH,ArmorColor);
+		BarY+=BarH+Gap;
+	}
+	DrawAccent(X,BarY,Size,BarH,MakeColor(38,63,54,255));
+	if(HealthPct>0)
+		DrawAccent(X,BarY,Size*HealthPct,BarH,MakeColor(110,222,115,255));
 }
 
 function Texture2D GetBuildingStatusTexture(Rx_Building B)
 {
 	local bool bDestroyed;
 
-	if(B==None)
-		return None;
 	bDestroyed=B.IsDestroyed();
-
-	// These are the full-resolution images embedded by the Scaleform overview.
-	// Check specializations first because helipads and silos inherit from the
-	// ordinary vehicle/money factory categories.
-	if(Rx_Building_Helipad_GDI(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXScoreboard.T_BuildingIcon_Helipad_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Helipad_GDI_Active';
-	if(Rx_Building_Helipad_Nod(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXScoreboard.T_BuildingIcon_Helipad_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Helipad_Nod_Active';
-	if(Rx_Building_TeamSilo_GDI(B)!=None)
-		return Texture2D'RenXInfoScreen.T_BuildingIcon_Silo_GDI_Active';
-	if(Rx_Building_TeamSilo_Nod(B)!=None)
-		return Texture2D'RenXInfoScreen.T_BuildingIcon_Silo_Nod_Active';
-	if(Rx_Building_RepairFacility_GDI(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXScoreboard.T_BuildingIcon_Repair_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_RepPad_GDI_Active';
-	if(Rx_Building_RepairFacility_Nod(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXScoreboard.T_BuildingIcon_Repair_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_RepPad_Nod_Active';
-
+	// Select the neutral Scoreboard art. The InfoScreen images have the
+	// faction tint baked in. Check specialized factories before their bases.
+	if(Rx_Building_TeamSilo_GDI(B)!=None || Rx_Building_TeamSilo_Nod(B)!=None)
+		return None;
+	if(Rx_Building_Helipad_GDI(B)!=None || Rx_Building_Helipad_Nod(B)!=None)
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Helipad_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Helipad_Active';
+	if(Rx_Building_RepairFacility_GDI(B)!=None || Rx_Building_RepairFacility_Nod(B)!=None)
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Repair_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Repair_Active';
 	if(Rx_Building_GDI_Defense(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_AGT_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_AGT_Active';
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_AGT_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_AGT_Active';
 	if(Rx_Building_Nod_Defense(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_Ob_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Ob_Active';
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Ob_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Ob_Active';
 	if(Rx_Building_GDI_InfantryFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_Bar_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Bar_Active';
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Bar_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Bar_Active';
 	if(Rx_Building_Nod_InfantryFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_HoN_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_HoN_Active';
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_HoN_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_HoN_Active';
 	if(Rx_Building_GDI_VehicleFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_WF_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_WF_Active';
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_WF_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_WF_Active';
 	if(Rx_Building_Nod_VehicleFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_Air_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Air_Active';
-	if(Rx_Building_GDI_MoneyFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_Ref_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Ref_GDI_Active';
-	if(Rx_Building_Nod_MoneyFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_Ref_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_Ref_Nod_Active';
-	if(Rx_Building_GDI_PowerFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_PP_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_PP_GDI_Active';
-	if(Rx_Building_Nod_PowerFactory(B)!=None)
-		return bDestroyed
-			? Texture2D'RenXInfoScreen.T_BuildingIcon_PP_Destroyed'
-			: Texture2D'RenXInfoScreen.T_BuildingIcon_PP_Nod_Active';
-
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Air_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Air_Active';
+	if(Rx_Building_GDI_MoneyFactory(B)!=None || Rx_Building_Nod_MoneyFactory(B)!=None)
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_Ref_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_Ref_Active';
+	if(Rx_Building_GDI_PowerFactory(B)!=None || Rx_Building_Nod_PowerFactory(B)!=None)
+		return bDestroyed ? Texture2D'RenXScoreboard.T_BuildingIcon_PP_Destroyed'
+			: Texture2D'RenXScoreboard.T_BuildingIcon_PP_Active';
 	return None;
 }
 
@@ -1021,6 +1084,20 @@ function bool IsBuildingReady(Rx_Building B)
 	if(Rx_Building_Airstrip(B)!=None)
 		return Rx_Building_Airstrip(B).AirTowerInternals!=None;
 	return B.BuildingInternals!=None;
+}
+
+// A passenger controls a seat pawn. Anchor both maps to its vehicle so
+// the hull is drawn once and the passenger's view needle can turn separately.
+function Pawn GetMapPawn()
+{
+	local Pawn P;
+	local Rx_VehicleSeatPawn Seat;
+
+	P=GetDisplayPawn();
+	Seat=Rx_VehicleSeatPawn(P);
+	if(Seat!=None && Seat.MyVehicle!=None)
+		return Seat.MyVehicle;
+	return P;
 }
 
 function Pawn GetDisplayPawn()
@@ -1256,6 +1333,7 @@ function DrawPawnInfo()
 	local float S, X, Y, W, H, ReloadPct, VitalsRight;
 	local string WeaponName;
 
+	WeaponWheelTop=0;
 	P = GetDisplayPawn();
 	if(P==None || P.Health<=0)
 		return;
@@ -1386,7 +1464,7 @@ function DrawPawnInfo()
 		DrawTextAt("RELOADING",X+W-8*S,Y+31*S,NeutralColor,0.42*S,2);
 	}
 	if(P.InvManager!=None)
-		DrawWeaponWheel(P,Weapon,X+W-88*S,Y-222*S,81*S,207*S);
+		DrawWeaponWheel(P,Weapon,X+W-68*S,Y-13*S);
 	DrawInventoryCounts(PRI,X,Y,W);
 	DrawAbilityStatus(Infantry,X,Y,W);
 	if(P==RenxHud.PlayerOwner.Pawn)
@@ -1552,12 +1630,11 @@ function DrawVehicleAmmo(Rx_Vehicle_Weapon Equipped, float X, float Y, float W)
 	}
 }
 
-function DrawWeaponWheel(Pawn P, Rx_Weapon ActiveWeapon,
-	float X, float Y, float W, float H)
+function DrawWeaponWheel(Pawn P, Rx_Weapon ActiveWeapon, float CenterX, float BottomY)
 {
 	local Rx_Weapon WheelWeapon;
 	local int I, Index, ActiveIndex, VisibleCount;
-	local float S, CellH, IconSize, IconX, IconY;
+	local float S, CellH, IconW, CenterY;
 	local Color IconColor;
 
 	if(P==None || P.InvManager==None || ActiveWeapon==None)
@@ -1580,27 +1657,37 @@ function DrawWeaponWheel(Pawn P, Rx_Weapon ActiveWeapon,
 	VisibleCount=Min(6,CachedWeapons.Length-int(ActiveIndex>=0));
 	if(VisibleCount<=0)
 		return;
-	CellH=FMin(H/float(VisibleCount),41*S);
+	// These textures include generous transparent margins. Let those
+	// overlap, keep each silhouette on a separate baseline and reserve the
+	// actual stack height for the optional standings above it.
+	CellH=FMin(48*S,(BottomY-60*S)/VisibleCount);
+	if(CellH<=0)
+		return;
+	WeaponWheelTop=BottomY-VisibleCount*CellH;
 	for(I=0;I<VisibleCount;++I)
 	{
 		Index=(ActiveIndex+I+1)%CachedWeapons.Length;
 		WheelWeapon=CachedWeapons[Index];
 		if(WheelWeapon==None || WheelWeapon.WeaponIconTexture==None)
 			continue;
-		IconSize=FMin((78-I*2)*S,FMin(CellH*1.9,W-3*S));
-		IconX=X+(W-IconSize)*0.5;
-		IconY=Y+H-(I+0.5)*CellH-IconSize*0.5;
+		IconW=FMin((120-I*2)*S,CellH*2.55);
+		// Sidearms and equipment occupy only the middle of the same 4:1
+		// sheet used for full-length weapons.
+		if(Rx_Weapon_Pistol(WheelWeapon)!=None || Rx_Weapon_Grenade(WheelWeapon)!=None
+			|| Rx_Weapon_Deployable(WheelWeapon)!=None || Rx_WeaponAbility(WheelWeapon)!=None)
+			IconW*=1.25;
+		CenterY=BottomY-(I+0.5)*CellH;
 		IconColor=ColorWhite;
-		IconColor.A=byte(Max(155,235-I*13));
+		IconColor.A=byte(242-I*9);
 		if(Rx_Weapon_Grenade(WheelWeapon)!=None || Rx_Weapon_Deployable(WheelWeapon)!=None)
 		{
 			if(WheelWeapon.AmmoCount<=0)
 				IconColor.A=88;
-			DrawTextAt(string(Max(0,WheelWeapon.AmmoCount)),IconX-3*S,IconY+IconSize*0.5-7*S,
-				IconColor,0.40*S,2);
+			DrawTextAt(string(Max(0,WheelWeapon.AmmoCount)),CenterX-31*S,CenterY-8*S,
+				IconColor,0.46*S,2,24*S);
 		}
-		DrawTextureAspect(WheelWeapon.WeaponIconTexture,IconX,IconY,
-			IconSize,IconSize,IconColor);
+		DrawTextureAspect(WheelWeapon.WeaponIconTexture,CenterX-IconW*0.5,CenterY-IconW*0.5,
+			IconW,IconW,IconColor);
 	}
 }
 
@@ -1637,7 +1724,7 @@ function DrawInventoryCounts(Rx_PRI PRI, float X, float Y, float W)
 	if(PRI.DeployedDefenseNumber>0)
 		Counts @= "DEF "$PRI.DeployedDefenseNumber$"/"$PRI.DeployedDefenseLimit;
 	if(Counts!="")
-		DrawTextAt(Counts,X+W-82*S,Y-66*S,NeutralColor,0.41*S,2,W-76*S);
+		DrawTextAt(Counts,X+W-130*S,Y-66*S,NeutralColor,0.41*S,2,152*S);
 }
 
 function DrawVeterancy(Rx_PRI PRI, float X, float Y, float W)
@@ -1706,7 +1793,7 @@ function DrawAbilityStatus(Rx_Pawn Infantry, float X, float Y, float W)
 	else if(bReady && Infantry==RenxHud.PlayerOwner.Pawn)
 		Status = BoundKey(Ability.AssignedSlot==0 ? "GBA_ToggleAbility" : "GBA_ToggleAltAbility");
 	S = GetScale();
-	X += W-222*S;
+	X += W-266*S;
 	Y -= 45*S;
 	TeamColor = Infantry.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
 	IconColor = ColorWhite;

@@ -102,10 +102,8 @@ function bool Available(ECanvasPausePage Choice)
 function Nav(ECanvasPausePage Item, string Title, float X, float W, optional bool bBottom)
 {
 	local float Y;
-	Y = bBottom ? 691 : 41;
-	Button('Nav',Item,Title,X,Y,W,42,Page==Item,!Available(Item));
-	if(FocusPage==Item && Item!=Page)
-		Rect(X+5,Y+42,W-10,2,Ink);
+	Y = bBottom ? 691 : 37;
+	Navigation(Item,Title,X,Y,W,Page==Item,FocusPage==Item && Item!=Page,!Available(Item));
 }
 
 function Draw()
@@ -117,8 +115,10 @@ function Draw()
 		return;
 	BeginView();
 	FadeAmount = FClamp((PC.WorldInfo.RealTimeSeconds-StartTime)*8,0,1);
-	Cover(MakeColor(19,32,46,byte(175*FadeAmount)));
-	Picture(Vignette,-LeftEdge/Unit,-TopEdge/Unit,Canvas.SizeX/Unit,Canvas.SizeY/Unit,false,FadeAmount*0.67);
+	Cover(MakeColor(5,15,25,byte(154*FadeAmount)));
+	Picture(Vignette,-LeftEdge/Unit,-TopEdge/Unit,Canvas.SizeX/Unit,Canvas.SizeY/Unit,false,FadeAmount*0.38);
+	Rect(50,77,1266,1,Border);
+	Rect(50,686,1266,1,Border);
 	Nav(PCP_Scores,"SCOREBOARD",50,201);
 	Nav(PCP_Help,"HOW TO PLAY",252,203);
 	Nav(PCP_Chat,"CHAT",514,109);
@@ -141,9 +141,11 @@ function Draw()
 			DrawHelp();
 			break;
 		case PCP_Scores:
-			Subtitle = "SEE YOUR SCORE AMONG OTHERS";
 			if(RenxHud.CanvasMain != None)
+			{
 				RenxHud.CanvasMain.DrawFullScoreboard(true);
+				Subtitle = RenxHud.bCanvasResultsActive ? "MATCH OVER" : RenxHud.CanvasMain.MatchClock;
+			}
 			break;
 		case PCP_Chat:
 			Subtitle = "COMMUNICATE WITH YOUR TEAM AND OTHERS";
@@ -163,8 +165,8 @@ function Draw()
 		Server = "SKIRMISH";
 	else if(PC.WorldInfo.GRI != None)
 		Server = PC.WorldInfo.GRI.ServerName;
-	Label(Server$"   /   "$Caps(PC.WorldInfo.GetMapName(true)),51,91,612,23,Dim);
-	Label(Subtitle,681,91,634,25,Ink,2,0.76);
+	Label(Server$"    /    "$Caps(PC.WorldInfo.GetMapName(true)),51,90,612,20,Ink);
+	Label(Subtitle,681,90,634,20,Ink,2);
 
 	if(Prompt!=PCP_Resume)
 	{

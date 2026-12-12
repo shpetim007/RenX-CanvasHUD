@@ -125,10 +125,10 @@ function Draw()
 	Top = (54+Main.LayoutVerticalSafeZone+Main.LayoutVerticalOffset)*Scale;
 	if(Main.VoteText!="")
 		Top = FMax(Top,(9+Main.LayoutVerticalSafeZone+Main.LayoutVerticalOffset)*Scale+66*Main.VoteScale());
-	Bottom = 195;
-	if(Rx_Vehicle(RenxHud.PlayerOwner.Pawn)==None)
-		Bottom = 161+FMin(205,41*Max(0,Main.CachedWeapons.Length-1));
+	Bottom = Rx_Vehicle(RenxHud.PlayerOwner.Pawn)==None ? 161 : 195;
 	Bottom = Canvas.SizeY-(Bottom+Main.LayoutVerticalSafeZone-Main.LayoutVerticalOffset)*Scale;
+	if(Main.WeaponWheelTop>0)
+		Bottom = FMin(Bottom,Main.WeaponWheelTop-12*Scale);
 	RowH = 16*S;
 	if(bDetails)
 		Extra += RowH;

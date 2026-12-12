@@ -11,7 +11,6 @@ var Texture2D InfantryNeutralIcon;
 var Texture2D VehicleFriendlyIcon;
 var Texture2D VehicleEnemyIcon;
 var Texture2D VehicleNeutralIcon;
-var Texture2D PlayerInfantryIcon;
 var Texture2D PlayerVehicleIcon;
 
 var float MinimapWorldRange;
@@ -24,7 +23,7 @@ var float OverviewSize;
 var bool bMapFontRenderInfoReady;
 var FontRenderInfo MapFontRenderInfo;
 var Texture2D WhiteTexture;
-var array<CanvasUVTri> InfantryHexTriangles;
+var array<CanvasUVTri> InfantryHexTriangles, NeedleTriangles;
 var array<Pawn> CachedRadarPawns;
 var array<Actor> CachedRadarActors;
 var WorldInfo CachedRadarWorld;
@@ -92,7 +91,7 @@ function DrawMinimap(Pawn CenterPawn)
 	MinimapY = Canvas.SizeY-MinimapSize-(12+LayoutVerticalSafeZone-LayoutVerticalOffset)*S;
 	MinimapWorldRange = GetMinimapRange();
 
-	DrawMapFrame(MinimapX,MinimapY,MinimapSize,MinimapSize,false);
+	DrawMapFrame(MinimapX,MinimapY,MinimapSize,MinimapSize);
 	Canvas.PushMaskRegion(MinimapX+2*S,MinimapY+2*S,MinimapSize-4*S,MinimapSize-4*S);
 
 	MapInfo.ActualMapCenter = CenterPawn.Location;
@@ -101,9 +100,8 @@ function DrawMinimap(Pawn CenterPawn)
 	MapInfo.CenterPos.X = MinimapX+MinimapSize*0.5;
 	MapInfo.CenterPos.Y = MinimapY+MinimapSize*0.5;
 	MapInfo.MapScale = 1.5*MinimapSize/MapInfo.DefaultMapSize;
-	// The authored minimap texture is rotated one quarter-turn from the
-	// previous Canvas calibration. Rotate the terrain and marker basis
-	// together so player-relative positions remain correct.
+	// The minimap is relative to the current view. Its contacts are
+	// projected by GetMinimapMarkerPosition, independently of UTMapInfo.
 	MapRotation.Yaw = RenxHud.PlayerOwner.Rotation.Yaw;
 	MapInfo.ChangeMapRotation(MapRotation);
 	if(HasTerrain())
@@ -149,10 +147,9 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	MapInfo.CenterPos.X = X+Size*0.5;
 	MapInfo.CenterPos.Y = Y+Size*0.5;
 	MapInfo.MapScale = 1.5*DrawSize/MapInfo.DefaultMapSize;
-	// Align the UT marker basis with the authored RenX overview texture.
-	// The final reference calibration is 90 degrees clockwise from the
-	// previous half-turn correction.
-	MapRotation.Yaw = MapInfo.MapYaw*182.044444+16384;
+	// UTMapInfo projects world +X onto screen +X at zero yaw. Advance its
+	// axes a quarter turn to put authored north at the top of the image.
+	MapRotation.Yaw = OverviewNorthYaw()+16384;
 	MapInfo.ChangeMapRotation(MapRotation);
 	if(HasTerrain())
 		MapInfo.DrawMapImage(Canvas,DrawX,DrawY,DrawSize,DrawSize,0,1.0/OverviewZoom);
@@ -162,7 +159,7 @@ function DrawOverview(Pawn CenterPawn, float X, float Y, float Size)
 	// Free camera and the respawn interval have no team visibility origin.
 	if(CenterPawn!=None)
 		DrawRadarActors(CenterPawn,true);
-	DrawBuildings(true,CenterPawn);
+	DrawOverviewSilos();
 	if(CenterPawn!=None)
 		DrawPlayerMarker(CenterPawn,true);
 	Canvas.PopMaskRegion();
@@ -251,7 +248,7 @@ function DrawSquareMinimapImage(Pawn CenterPawn)
 	BackgroundScale=(MinimapWorldRange/MapInfo.MapExtent)*Overscan;
 	PlayerYaw=RenxHud.PlayerOwner.Rotation.Yaw & 65535;
 	MapInfo.DrawMapImage(Canvas,DrawX,DrawY,DrawSize,DrawSize,
-		PlayerYaw-(MapInfo.MapYaw*182.0444),BackgroundScale);
+		PlayerYaw-OverviewNorthYaw(),BackgroundScale);
 }
 
 function DrawRadarActors(Pawn CenterPawn, bool bOverview)
@@ -288,15 +285,27 @@ function RefreshRadarActorCache()
 	bRadarListReady=true;
 }
 
+function int OverviewNorthYaw()
+{
+	return Round(MapInfo.MapYaw*182.044444);
+}
+
+// Radar textures point up at yaw zero. Use the bearing of the top of the
+// image, not UTMapInfo.CurrentMapRotYaw (the bearing of its right edge).
+function int MarkerYaw(int WorldYaw, bool bOverview)
+{
+	return WorldYaw - (bOverview ? OverviewNorthYaw() : RenxHud.PlayerOwner.Rotation.Yaw);
+}
+
 function DrawRadarActor(Actor A, Pawn CenterPawn, bool bOverview)
 {
 	local RxIfc_RadarMarker Marker;
 	local vector MapPos;
 	local Texture IconTexture;
-	local float IconSize, GlowSize, DotRadius;
-	local rotator IconRotation;
-	local Color IconColor, GlowColor;
-	local bool bRotateIcon, bInfantryMarker;
+	local float IconSize;
+	local Color IconColor;
+	local bool bVehicle;
+	local int IconType, IconYaw;
 
 	if(A==None || A==CenterPawn || Rx_PRI(A)!=None)
 		return;
@@ -310,97 +319,54 @@ function DrawRadarActor(Actor A, Pawn CenterPawn, bool bOverview)
 	else if(!GetMinimapMarkerPosition(Marker.GetRadarActorLocation(),CenterPawn,MapPos))
 		return;
 
-	IconTexture=Marker.GetMinimapIconTexture();
+	IconType=Marker.GetRadarIconType();
+	bVehicle=IconType==1 && Rx_Weapon_DeployedBeacon(A)==None;
 	IconSize=GetMarkerSize(A,bOverview);
-	// These colors deliberately sit near full luminance on both tactical maps.
-	// The authored blip textures are mostly translucent, so the old mid-value
-	// tints made even valid markers disappear into bright terrain.
 	if(A.GetTeamNum()==TEAM_GDI)
-	{
-		IconColor.R=255; IconColor.G=245; IconColor.B=135; IconColor.A=255;
-	}
+		IconColor=bVehicle ? MakeColor(255,252,178,255) : MakeColor(255,245,135,255);
 	else if(A.GetTeamNum()==TEAM_NOD)
-	{
-		IconColor.R=255; IconColor.G=145; IconColor.B=135; IconColor.A=255;
-	}
+		IconColor=bVehicle ? MakeColor(255,175,165,255) : MakeColor(255,145,135,255);
 	else
-	{
-		IconColor.R=165; IconColor.G=255; IconColor.B=235; IconColor.A=255;
-	}
-	if(Rx_Vehicle(A)!=None)
-	{
-		if(A.GetTeamNum()==TEAM_GDI)
-		{
-			IconColor.R=255; IconColor.G=252; IconColor.B=170; IconColor.A=255;
-		}
-		else if(A.GetTeamNum()==TEAM_NOD)
-		{
-			IconColor.R=255; IconColor.G=170; IconColor.B=160; IconColor.A=255;
-		}
-		else
-		{
-			IconColor.R=255; IconColor.G=255; IconColor.B=255; IconColor.A=255;
-		}
-	}
+		IconColor=bVehicle ? ColorWhite : MakeColor(165,255,235,255);
 	if(Marker.GetUseSquadMarker(CenterPawn.GetTeamNum(),0))
 	{
-		IconColor.R=165; IconColor.G=255; IconColor.B=235; IconColor.A=255;
+		IconColor=MakeColor(165,255,235,255);
 		IconSize*=1.25;
 	}
 
-	// Scaleform's infantry blips were solid vector dots. Do not run infantry
-	// through T_Radar_Blip_Infantry_Player: at these small sizes its filtered
-	// transparent edge leaves only a fleeting sub-pixel center. A single
-	// six-triangle Canvas hexagon remains solid at low resolution and submits
-	// the whole marker in one native DrawTris call.
-	bInfantryMarker=Marker.GetRadarIconType()==0 && Rx_Vehicle(A)==None;
-	if(bInfantryMarker)
+	// Solid shapes keep the smaller contacts legible even at 75% HUD scale.
+	if(IconType==0)
 	{
-		DotRadius=IconSize*0.68;
-		DrawHexMarker(MapPos.X,MapPos.Y,DotRadius,IconColor);
+		DrawHexMarker(MapPos.X,MapPos.Y,FMax(1.75,IconSize*0.50),IconColor);
 		return;
 	}
 
-	IconRotation.Yaw=Marker.GetRadarActorRotation().Yaw
-		-(bOverview ? MapInfo.CurrentMapRotYaw : RenxHud.PlayerOwner.Rotation.Yaw);
-	// Vehicle artwork now uses the same un-offset facing basis on both maps.
-	// Marker positions and map transforms are unchanged.
-
-	bRotateIcon=IconTexture!=None || Rx_Vehicle(A)!=None;
+	IconTexture=Marker.GetMinimapIconTexture();
+	if(bVehicle)
+		IconYaw=MarkerYaw(Marker.GetRadarActorRotation().Yaw,bOverview);
 	if(IconTexture==None)
 		IconTexture=GetFallbackIcon(A,CenterPawn);
 	if(IconTexture!=None)
-	{
-		// A broad translucent copy provides a readable halo without changing the
-		// marker's calibrated center or its vehicle-facing transform.
-		GlowColor=IconColor;
-		GlowColor.A=105;
-		GlowSize=IconSize*1.42;
-		Canvas.SetDrawColor(GlowColor.R,GlowColor.G,GlowColor.B,GlowColor.A);
-		Canvas.SetPos(MapPos.X-GlowSize*0.5,MapPos.Y-GlowSize*0.5);
-		if(bRotateIcon)
-			Canvas.DrawRotatedTile(IconTexture,IconRotation,GlowSize,GlowSize,0,0,
-				IconTexture.GetSurfaceWidth(),IconTexture.GetSurfaceHeight());
-		else
-			Canvas.DrawTile(IconTexture,GlowSize,GlowSize,0,0,
-				IconTexture.GetSurfaceWidth(),IconTexture.GetSurfaceHeight());
-
-		Canvas.SetDrawColor(IconColor.R,IconColor.G,IconColor.B,IconColor.A);
-		Canvas.SetPos(MapPos.X-IconSize*0.5,MapPos.Y-IconSize*0.5);
-		if(bRotateIcon)
-			Canvas.DrawRotatedTile(IconTexture,IconRotation,IconSize,IconSize,0,0,
-				IconTexture.GetSurfaceWidth(),IconTexture.GetSurfaceHeight());
-		else
-			Canvas.DrawTile(IconTexture,IconSize,IconSize,0,0,
-				IconTexture.GetSurfaceWidth(),IconTexture.GetSurfaceHeight());
-	}
+		DrawRadarIcon(IconTexture,MapPos,IconYaw,IconSize,IconColor,bVehicle);
 	else
-	{
-		GlowColor=IconColor;
-		GlowColor.A=90;
-		DrawDot(MapPos.X,MapPos.Y,IconSize*0.62,GlowColor);
-		DrawDot(MapPos.X,MapPos.Y,IconSize*0.42,IconColor);
-	}
+		DrawHexMarker(MapPos.X,MapPos.Y,IconSize*0.42,IconColor);
+}
+
+function DrawRadarIcon(Texture Art, vector P, int Yaw, float Size, Color Tint, bool bVehicle)
+{
+	local rotator R;
+	local float UnderlaySize;
+
+	// Reuse the glow pass to reinforce the translucent vehicle silhouette in
+	// place. An enlarged copy blurs the outline and obscures the front.
+	R.Yaw=Yaw;
+	UnderlaySize=bVehicle ? Size : Size*1.42;
+	Canvas.SetDrawColor(Tint.R,Tint.G,Tint.B,bVehicle ? 220 : 105);
+	Canvas.SetPos(P.X-UnderlaySize*0.5,P.Y-UnderlaySize*0.5);
+	Canvas.DrawRotatedTile(Art,R,UnderlaySize,UnderlaySize,0,0,Art.GetSurfaceWidth(),Art.GetSurfaceHeight());
+	Canvas.SetDrawColor(Tint.R,Tint.G,Tint.B,Tint.A);
+	Canvas.SetPos(P.X-Size*0.5,P.Y-Size*0.5);
+	Canvas.DrawRotatedTile(Art,R,Size,Size,0,0,Art.GetSurfaceWidth(),Art.GetSurfaceHeight());
 }
 
 function DrawHexMarker(float X, float Y, float Radius, Color C)
@@ -493,121 +459,102 @@ function bool ShouldDrawMarker(Actor A, RxIfc_RadarMarker Marker, Pawn CenterPaw
 
 function DrawPlayerMarker(Pawn CenterPawn, bool bOverview)
 {
-	local vector P;
-	local Texture2D Icon;
-	local float Size, GlowSize;
-	local rotator R;
-	local Color IconColor, GlowColor;
+	local vector P, Forward, Side;
+	local rotator Bearing;
+	local float S, Gap;
+	local Rx_Vehicle Vehicle;
+	local Texture Art;
+	local Color Edge, Mint;
 
 	P = bOverview ? MapInfo.UpdateHUDLocation(CenterPawn.Location) : MapInfo.CenterPos;
-	Icon = Rx_Vehicle(CenterPawn) != None ? PlayerVehicleIcon : PlayerInfantryIcon;
-	Size = (bOverview ? 18 : 17)*GetMapUIScale(bOverview);
-	IconColor.R=175; IconColor.G=255; IconColor.B=235; IconColor.A=255;
-	if(Icon != None)
+	S = FMax(0.72,GetMapUIScale(bOverview));
+	Edge = MakeColor(1,19,26,255);
+	Mint = MakeColor(72,255,214,255);
+
+	// The needle tracks the camera even when looking across a vehicle's
+	// hull. The rotating radar already faces the camera, so it stays upright.
+	Bearing.Yaw = MarkerYaw(RenxHud.PlayerOwner.Rotation.Yaw,bOverview)-16384;
+	Forward = Vector(Bearing)*S;
+	Side.X = -Forward.Y;
+	Side.Y = Forward.X;
+	Vehicle = Rx_Vehicle(CenterPawn);
+	if(Vehicle!=None)
 	{
-		R.Yaw = CenterPawn.Rotation.Yaw-MapInfo.CurrentMapRotYaw;
-		GlowColor=IconColor;
-		GlowColor.A=110;
-		GlowSize=Size*1.45;
-		Canvas.SetDrawColor(GlowColor.R,GlowColor.G,GlowColor.B,GlowColor.A);
-		Canvas.SetPos(P.X-GlowSize*0.5,P.Y-GlowSize*0.5);
-		Canvas.DrawRotatedTile(Icon,R,GlowSize,GlowSize,0,0,Icon.SizeX,Icon.SizeY);
-		Canvas.SetDrawColor(IconColor.R,IconColor.G,IconColor.B,IconColor.A);
-		Canvas.SetPos(P.X-Size*0.5,P.Y-Size*0.5);
-		Canvas.DrawRotatedTile(Icon,R,Size,Size,0,0,Icon.SizeX,Icon.SizeY);
+		Art = Vehicle.GetMinimapIconTexture();
+		if(Art==None)
+			Art = PlayerVehicleIcon;
+	}
+	if(Art!=None)
+	{
+		DrawRadarIcon(Art,P,MarkerYaw(Vehicle.GetRadarActorRotation().Yaw,bOverview),
+			20*S,Mint,true);
+		Gap = 5;
 	}
 	else
 	{
-		GlowColor=IconColor;
-		GlowColor.A=90;
-		DrawDot(P.X,P.Y,Size*0.60,GlowColor);
-		DrawDot(P.X,P.Y,Size*0.38,IconColor);
+		DrawHexMarker(P.X,P.Y,5.1*S,Edge);
+		DrawHexMarker(P.X,P.Y,3.7*S,Mint);
+		DrawHexMarker(P.X,P.Y,2.1*S,ColorWhite);
 	}
-	if(bOverview)
-		DrawPlayerDirectionArrow(CenterPawn,P,Size);
-	else
-	{
-		// The player texture has a faint centre. Leave a fixed reference
-		// above it while the terrain rotates underneath the arrow.
-		Canvas.SetDrawColor(10,41,48,245);
-		DrawLine(P.X-Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,4*GetMapUIScale(false));
-		DrawLine(P.X+Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,4*GetMapUIScale(false));
-		Canvas.SetDrawColor(128,255,244,255);
-		DrawLine(P.X-Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,2*GetMapUIScale(false));
-		DrawLine(P.X+Size*0.35,P.Y+2,P.X,P.Y-Size*0.42,2*GetMapUIScale(false));
-	}
+
+	// A dark keyline and a bright, tapered needle keep the location and
+	// the look direction distinct against both light and dark terrain.
+	P += Forward*Gap;
+	DrawNeedle(P+Forward*19, P+Forward*6.5, P+Forward*3.5, Side*6, Edge);
+	DrawNeedle(P+Forward*16, P+Forward*7.2, P+Forward*5, Side*4.2, Mint);
 }
 
-function DrawBuildings(bool bOverview, Pawn CenterPawn)
+function DrawNeedle(vector Tip, vector Shoulder, vector Tail, vector Wing, Color C)
+{
+	local vector Left, Right;
+
+	if(WhiteTexture==None)
+		return;
+	Left=Shoulder-Wing;
+	Right=Shoulder+Wing;
+	if(NeedleTriangles.Length!=2)
+		NeedleTriangles.Length=2;
+	NeedleTriangles[0].V0_Pos.X=Tip.X;   NeedleTriangles[0].V0_Pos.Y=Tip.Y;
+	NeedleTriangles[0].V1_Pos.X=Right.X; NeedleTriangles[0].V1_Pos.Y=Right.Y;
+	NeedleTriangles[0].V2_Pos.X=Tail.X;  NeedleTriangles[0].V2_Pos.Y=Tail.Y;
+	NeedleTriangles[1].V0_Pos=NeedleTriangles[0].V0_Pos;
+	NeedleTriangles[1].V1_Pos=NeedleTriangles[0].V2_Pos;
+	NeedleTriangles[1].V2_Pos.X=Left.X;  NeedleTriangles[1].V2_Pos.Y=Left.Y;
+	Canvas.DrawTris(WhiteTexture,NeedleTriangles,C);
+}
+
+// Other buildings have dedicated status rows. Capture silos stay on the
+// map, with ownership indicated by a small pip beside the original art.
+function DrawOverviewSilos()
 {
 	local Rx_Building B;
 	local int I;
 	local vector P;
 	local Color C;
-	local float Size, HealthPct, ArmorPct;
+	local float Size;
 
 	RefreshBuildingCache();
 	for(I=0;I<CachedMapBuildings.Length;++I)
 	{
 		B=CachedMapBuildings[I];
-		if(!IsBuildingReady(B))
+		if(Rx_Building_Silo(B)==None || !IsBuildingReady(B))
 			continue;
-		// The Airstrip's separate tower actor shares its health with the
-		// Airstrip and inherits the generic wrench icon. The legacy overview
-		// intentionally listed only the Airstrip vehicle-factory actor.
-		if(bOverview && Rx_Building_AirTower(B)!=None)
-			continue;
-		if(bOverview && Rx_Building_Silo(B)==None)
-			continue;
-		if(!bOverview && VSize2D(B.Location-CenterPawn.Location)>MinimapWorldRange*0.55)
-			continue;
-		if(!B.bSignificant)
-			Size=(bOverview ? 8 : 6)*GetMapUIScale(bOverview);
-		else
-			Size=(bOverview ? 11 : 8)*GetMapUIScale(bOverview);
-		P = MapInfo.UpdateHUDLocation(B.Location);
-		if(B.GetTeamNum()==TEAM_GDI)
-			C=GDIColor();
-		else if(B.GetTeamNum()==TEAM_NOD)
-			C=NodColor();
-		else
+		Size=(B.bSignificant ? 11 : 8)*GetMapUIScale(true);
+		P=MapInfo.UpdateHUDLocation(B.Location);
+		C=B.GetTeamNum()==TEAM_GDI ? GDIColor() : (B.GetTeamNum()==TEAM_NOD ? NodColor() : ColorWhite);
+		if(B.IconTexture!=None)
 		{
-			// Unowned Silos need to remain obvious against the dark map.
-			C.R=235; C.G=240; C.B=245; C.A=255;
-		}
-		if(B.IsDestroyed())
-			C.A = 90;
-		if(bOverview && Rx_Building_Silo(B)!=None && B.IconTexture!=None)
-		{
-			Canvas.SetDrawColor(C.R,C.G,C.B,C.A);
+			Canvas.SetDrawColor(255,255,255,B.IsDestroyed() ? 90 : 255);
 			Canvas.SetPos(P.X-Size,P.Y-Size);
-			Canvas.DrawTile(B.IconTexture,Size*2.0,Size*2.0,0,0,
+			Canvas.DrawTile(B.IconTexture,Size*2,Size*2,0,0,
 				B.IconTexture.GetSurfaceWidth(),B.IconTexture.GetSurfaceHeight());
+			if(B.GetTeamNum()>TEAM_NOD || B.IsDestroyed())
+				continue;
+			P.X+=Size*0.84;
+			P.Y+=Size*0.84;
 		}
-		else
-			DrawBuildingDot(P.X,P.Y,Size,C,B.IsDestroyed());
-		if(bOverview && Rx_Building_Silo(B)!=None)
-			continue;
-		if(B.IsDestroyed())
-		{
-			Canvas.SetDrawColor(230,230,230,150);
-			DrawLine(P.X-Size*0.28,P.Y-Size*0.28,P.X+Size*0.28,P.Y+Size*0.28,1.0);
-			DrawLine(P.X+Size*0.28,P.Y-Size*0.28,P.X-Size*0.28,P.Y+Size*0.28,1.0);
-		}
-		else if(bOverview)
-		{
-			HealthPct=B.GetMaxHealth()>0
-				? FClamp(float(B.GetHealth())/B.GetMaxHealth(),0,1) : 0.0;
-			Canvas.SetPos(P.X-Size*0.5,P.Y+Size*0.62);
-			Canvas.DrawRect(Size*HealthPct,2);
-			if(B.GetMaxArmor()>0)
-			{
-				ArmorPct=FClamp(float(B.GetArmor())/B.GetMaxArmor(),0,1);
-				Canvas.SetDrawColor(40,170,230,230);
-				Canvas.SetPos(P.X-Size*0.5,P.Y+Size*0.84);
-				Canvas.DrawRect(Size*ArmorPct,2);
-			}
-		}
+		DrawHexMarker(P.X,P.Y,Size*0.45,MakeColor(2,6,9,230));
+		DrawHexMarker(P.X,P.Y,Size*0.33,C);
 	}
 }
 
@@ -624,30 +571,6 @@ function RefreshBuildingCache()
 		CachedMapBuildings.AddItem(B);
 	NextBuildingCacheTime=RenxHud.WorldInfo.TimeSeconds+1.0;
 	bBuildingListReady=true;
-}
-
-function DrawPlayerDirectionArrow(Pawn CenterPawn, vector PlayerPos, float MarkerSize)
-{
-	local vector Ahead, Direction, Perpendicular, Tip, Base, LeftPoint, RightPoint;
-	local Color C;
-
-	Ahead=MapInfo.UpdateHUDLocation(CenterPawn.Location+Vector(CenterPawn.Rotation)*1000.0);
-	Direction=Ahead-PlayerPos;
-	Direction.Z=0;
-	if(VSize2D(Direction)<0.01)
-		return;
-	Direction=Normal(Direction);
-	Perpendicular.X=-Direction.Y;
-	Perpendicular.Y=Direction.X;
-	Tip=PlayerPos+Direction*MarkerSize*1.05;
-	Base=PlayerPos-Direction*MarkerSize*0.28;
-	LeftPoint=Base+Perpendicular*MarkerSize*0.42;
-	RightPoint=Base-Perpendicular*MarkerSize*0.42;
-	C.R=80; C.G=255; C.B=160; C.A=255;
-	Canvas.SetDrawColor(C.R,C.G,C.B,C.A);
-	DrawLine(Tip.X,Tip.Y,LeftPoint.X,LeftPoint.Y,2.0);
-	DrawLine(Tip.X,Tip.Y,RightPoint.X,RightPoint.Y,2.0);
-	DrawLine(LeftPoint.X,LeftPoint.Y,RightPoint.X,RightPoint.Y,1.0);
 }
 
 function DrawOverviewCompass()
@@ -695,7 +618,7 @@ function DrawCompassTicks()
 	S = GetMapUIScale(false);
 	X = MinimapX+MinimapSize*0.5;
 	Y = MinimapY+2*S;
-	Degrees = float(RenxHud.PlayerOwner.Rotation.Yaw & 65535)*360.0/65536.0;
+	Degrees = float(MarkerYaw(RenxHud.PlayerOwner.Rotation.Yaw,true) & 65535)*360.0/65536.0;
 	Center = Degrees/15;
 	Step = Round(Center);
 	Canvas.SetDrawColor(4,13,22,173);
@@ -720,68 +643,14 @@ function DrawCompassTicks()
 	Canvas.DrawRect(FMax(2,2*S),8*S);
 }
 
-function DrawMapFrame(float X, float Y, float W, float H, optional bool bShowTeamAccent=true)
+function DrawMapFrame(float X, float Y, float W, float H)
 {
-	local Color Accent;
-	local Pawn P;
-
-	P=Pawn(RenxHud.PlayerOwner.ViewTarget);
-	Accent=(P != None && P.GetTeamNum()==TEAM_NOD) ? NodColor() : GDIColor();
 	Canvas.SetDrawColor(2,8,13,218);
 	Canvas.SetPos(X,Y);
 	Canvas.DrawRect(W,H);
-	Canvas.SetDrawColor(22,32,39,235);
+	Canvas.SetDrawColor(118,176,197,105);
 	Canvas.SetPos(X,Y);
 	Canvas.DrawBox(W,H);
-	if(bShowTeamAccent)
-	{
-		Canvas.SetDrawColor(Accent.R,Accent.G,Accent.B,220);
-		Canvas.SetPos(X+1,Y+H-2);
-		Canvas.DrawRect(W-2,2);
-	}
-}
-
-function DrawDot(float X, float Y, float Radius, Color C)
-{
-	local int I, Steps;
-	local float DY, HalfWidth, RowHeight;
-
-	Steps=6;
-	RowHeight=Max(1.0,(2.0*Radius)/float(2*Steps+1));
-	Canvas.SetDrawColor(C.R,C.G,C.B,C.A);
-	for(I=-Steps; I<=Steps; ++I)
-	{
-		DY=float(I)/float(Steps);
-		HalfWidth=Sqrt(FMax(0.0,1.0-DY*DY))*Radius;
-		Canvas.SetPos(X-HalfWidth,Y+DY*Radius-RowHeight*0.5);
-		Canvas.DrawRect(2.0*HalfWidth,RowHeight+0.5);
-	}
-}
-
-function DrawBuildingDot(float X, float Y, float Size, Color C, bool bDestroyed)
-{
-	local Color Shadow;
-
-	Shadow.R=2; Shadow.G=6; Shadow.B=9; Shadow.A=220;
-	DrawDot(X,Y,Size*0.58,Shadow);
-	if(bDestroyed)
-		C.A=95;
-	DrawDot(X,Y,Size*0.42,C);
-}
-
-function DrawLine(float X1, float Y1, float X2, float Y2, float Thickness)
-{
-	local int I, Steps;
-	local float DX, DY;
-
-	Steps=Max(1,int(FMax(Abs(X2-X1),Abs(Y2-Y1))/FMax(1.0,Thickness)));
-	DX=(X2-X1)/Steps;
-	DY=(Y2-Y1)/Steps;
-	for(I=0; I<=Steps; ++I)
-	{
-		Canvas.SetPos(X1+DX*I,Y1+DY*I);
-		Canvas.DrawRect(Thickness,Thickness);
-	}
 }
 
 function DrawSmallText(string Text, float X, float Y, byte Alignment,
@@ -817,7 +686,7 @@ function float GetMarkerSize(Actor A, bool bOverview)
 
 	S = GetMapUIScale(bOverview);
 	if(Rx_Vehicle(A) != None)
-		return (bOverview ? 14 : 12)*S;
+		return (bOverview ? 16 : 14)*S;
 	if(Rx_Weapon_DeployedBeacon(A) != None)
 		return (bOverview ? 13 : 15)*S;
 	return (bOverview ? 8 : 6)*S;
@@ -865,13 +734,6 @@ function Color NodColor()
 	return C;
 }
 
-function Color NeutralColor()
-{
-	local Color C;
-	C.R=80; C.G=235; C.B=190; C.A=255;
-	return C;
-}
-
 DefaultProperties
 {
 	LayoutGlobalScale=1.0
@@ -887,6 +749,5 @@ DefaultProperties
 	InfantryFriendlyIcon=Texture2D'RenxHud.T_Radar_Blip_Infantry_Player'
 	InfantryEnemyIcon=Texture2D'RenxHud.T_Radar_Blip_Infantry_Player'
 	InfantryNeutralIcon=Texture2D'RenxHud.T_Radar_Blip_Infantry_Player'
-	PlayerInfantryIcon=Texture2D'RenxHud.T_Radar_Blip_Infantry_Player'
 	PlayerVehicleIcon=Texture2D'RenxHud.T_Radar_Blip_Vehicle_Player'
 }
