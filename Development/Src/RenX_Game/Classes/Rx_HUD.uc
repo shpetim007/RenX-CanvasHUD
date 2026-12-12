@@ -2172,6 +2172,7 @@ function DisplayRadioCommands()
 	local Rx_Controller pc;
 	local Rx_GRI GRI;
 	local int i;
+	local Rx_PlayerInput InputDevice;
 
 	local string content;
 	local int yes,no,yesNeeded, timeLeft;
@@ -2181,21 +2182,18 @@ function DisplayRadioCommands()
 	if (CanvasMain == None && (HudMovie == None || !HudMovie.bMovieIsOpen))
 		return;
 
-	if(UTGRI != None && UTGRI.bMatchIsOver) 
-	{
+	GRI = Rx_GRI(UTGRI);
+	if(pc == None || GRI == None || GRI.bMatchIsOver)
 		return;
-	} 
-	else 
+
+	// Slot 2 is global. Unassigned players must never fall back to GDI.
+	i = 2;
+	if(GRI.VoteTopString[2] == "" && pc.GetTeamNum() < 2)
+		i = pc.GetTeamNum();
+
+	content = GRI.VoteTopString[i];
+	if(content != "")
 	{
-		GRI = Rx_GRI(UTGRI);
-		i = 2;
-		if(GRI.VoteTopString[i] == "")
-			i = PlayerOwner.GetTeamNum();
-
-		if(i > 2)
-			i = 0;
-
-		content = GRI.VoteTopString[i];
 		yes = GRI.VotesYes[i];
 		no = GRI.VotesNo[i];
 		yesNeeded = GRI.YesVotesNeeded[i];
@@ -2203,46 +2201,44 @@ function DisplayRadioCommands()
 
 		if(GRI.VoteChoiceClass[i] != None)
 			GRI.VoteChoiceClass[i].static.ModifyVote(pc, content, yes, no, yesNeeded, timeLeft);
-
-		if(CanvasMain != None)
-			CanvasMain.SetVote(content, yes, no, yesNeeded, timeLeft);
-		else
-			HudMovie.showVote(content, yes, no, yesNeeded, timeLeft);
-
-		if (pc.VoteHandler != none)
-		{
-			/* one1: display vote related stuff only. */
-			pc.VoteHandler.Display(self);
-			return;
-		}
-		
-		if (pc.Com_Menu != none)
-		{
-			/* one1: display Commander menu things  */
-			pc.Com_Menu.Display(self);
-			return;
-		}
-
-		if (!Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio1Pressed && !Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio0Pressed){
-			if(CanvasMain != None)
-				CanvasMain.SetSideMenuVisible(false);
-			else
-				HudMovie.SideMenuVis(false);
-			return;
-		}
-		else if(Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio1Pressed && Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio0Pressed){
-			if(CanvasMain != none || (HudMovie != none && HudMovie.bMovieIsOpen))
-				CreateMenuArray("CTRLALT");
-
-		} else if (Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio0Pressed) {
-			if(CanvasMain != none || (HudMovie != none && HudMovie.bMovieIsOpen))
-				CreateMenuArray("CTRL");
-
-		} else if (Rx_PlayerInput(PlayerOwner.PlayerInput).bRadio1Pressed) {
-			if(CanvasMain != none || (HudMovie != none && HudMovie.bMovieIsOpen))
-				CreateMenuArray("ALT");
-		}
 	}
+
+	if(CanvasMain != None)
+	{
+		if(content != "" || CanvasMain.VoteText != "")
+			CanvasMain.SetVote(content, yes, no, yesNeeded, timeLeft);
+	}
+	else
+		HudMovie.showVote(content, yes, no, yesNeeded, timeLeft);
+
+	InputDevice = Rx_PlayerInput(pc.PlayerInput);
+	if(InputDevice == None)
+		return;
+
+	if (pc.VoteHandler != none)
+	{
+		/* one1: display vote related stuff only. */
+		pc.VoteHandler.Display(self);
+		return;
+	}
+
+	if (pc.Com_Menu != none)
+	{
+		/* one1: display Commander menu things  */
+		pc.Com_Menu.Display(self);
+		return;
+	}
+
+	if(InputDevice.bRadio1Pressed && InputDevice.bRadio0Pressed)
+		CreateMenuArray("CTRLALT");
+	else if(InputDevice.bRadio0Pressed)
+		CreateMenuArray("CTRL");
+	else if(InputDevice.bRadio1Pressed)
+		CreateMenuArray("ALT");
+	else if(CanvasMain != None)
+		CanvasMain.SetSideMenuVisible(false);
+	else
+		HudMovie.SideMenuVis(false);
 }
 
 function PopulateRadioCommandOptions(out array<MenuOption> MenuOptions, array<int> RadioCommandIndexes, MenuOption Option) {

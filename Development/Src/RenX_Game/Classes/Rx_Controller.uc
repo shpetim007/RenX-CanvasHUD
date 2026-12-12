@@ -1316,6 +1316,8 @@ function EnableVoteMenu(bool donate)
 	}
 	if (donate) VoteHandler = new (self) class'Rx_CreditDonationHandler';
 	else VoteHandler = new (self) VoteHandlerClass;
+	if(Rx_HUD(myHUD) != None)
+		Rx_HUD(myHUD).CurrentPageNum = 1;
 	VoteHandler.Enabled(self);
 }
 
@@ -2823,7 +2825,12 @@ state Dead
 	ignores SeePlayer, HearNoise, KilledBy, NextWeapon, PrevWeapon ;
 
 	exec function Spotting(){} //Do not allow spotting while dead
-	exec function SwitchWeapon(byte T){}
+	// Number bindings still select an open vote menu while spawning.
+	exec function SwitchWeapon(byte T)
+	{
+		if(VoteHandler != None)
+			VoteHandler.KeyPress(T);
+	}
 	exec function ToggleMelee() {}
 	exec function StartFire( optional byte FireModeNum )
 	{
@@ -9218,6 +9225,13 @@ function ApplyModifierHealing()
 
 auto state PlayerWaiting
 {
+	// Number bindings still select an open vote menu while spawning.
+	exec function SwitchWeapon(byte T)
+	{
+		if(VoteHandler != None)
+			VoteHandler.KeyPress(T);
+	}
+
 	exec function StartFire( optional byte FireModeNum )
 	{
 		if(!bPlayerIsReady)

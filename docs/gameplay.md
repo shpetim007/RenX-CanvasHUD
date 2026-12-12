@@ -17,6 +17,19 @@ available through the [renderer setting](../README.md#switch-renderers).
 The [main menu](main-menu.md) and pause menu share video, audio, input and
 interface settings. Bindings can differ between player profiles.
 
+## In-match votes
+
+In multiplayer, open **Escape → Vote** and select a proposal. Return to
+the gameplay HUD to see the vote at the top center. The card shows the
+caller, proposal, yes and no counts, required yes votes and seconds left.
+Press **F1** for yes or **F2** for no with the default bindings. Global
+votes go to both teams. Team votes appear only for the relevant team.
+
+To test a timed vote, join a server with at least two human players.
+Skirmish disables Vote in the pause menu. With just one human player,
+the SDK immediately passes ordinary votes, even with bots present.
+The end-of-match map ballot is separate.
+
 ## Reading the HUD
 
 The mint needle points where you are looking. It stays upright on the
