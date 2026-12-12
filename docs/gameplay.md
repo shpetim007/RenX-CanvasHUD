@@ -1,0 +1,128 @@
+# Gameplay HUD and layout
+
+The Canvas HUD covers player and vehicle status, radar, team information,
+chat, voting, respawn and match results. The original Scaleform UI remains
+available through the [renderer setting](../README.md#switch-renderers).
+
+| Default control | Action |
+| --- | --- |
+| Tab | Show team rosters, scores and building status |
+| M | Open the tactical overview with map markers, team roster and unit counts |
+| K | Toggle the compact standings panel |
+| Wheel or Page Up and Page Down | Scroll a long roster or the map ballot under the pointer |
+| Escape | Open or close the [pause menu](pause-menu.md) |
+| Enter at match end | Start editing a chat message |
+| Arrows and Space at match end | Select and vote for a map |
+
+The [main menu](main-menu.md) and pause menu share video, audio, input and
+interface settings. Bindings can differ between player profiles.
+
+## Which code runs
+
+`Rx_HUD_Config.bUseCanvasHUD` selects the renderer when the HUD or the menu
+map is created. `Rx_Game_MainMenu.StartMatch` starts the selected front end.
+`Rx_HUD` creates the appropriate gameplay component, owns pause and results,
+and forwards input and game events. The original GFx classes and assets stay
+available. The Canvas screens reuse the SDK's map providers, settings handler,
+sound cues, artwork and configured lists.
+
+| Surface | Canvas entry point | Existing data or service |
+| --- | --- | --- |
+| Main menu | `Rx_HUD_CanvasFrontEnd` | Menu map, version query and front-end error registry |
+| Skirmish | `Rx_HUD_CanvasSkirmish` | Map providers, mode prefixes, gameplay presets and travel URL |
+| Server browser | `Rx_HUD_CanvasMultiplayer`, `Connection`, `Host` | SDK list, ping callbacks, LAN announcements and client travel |
+| Settings | `Rx_HUD_CanvasSettings`, `SettingsData`, `Bindings` | System settings, player input and jukebox |
+| Match | `Rx_HUD_CanvasMain`, `Map`, `Digits`, `Respawn` | Controller, PRI, GRI, map info, pawn and timers |
+| Pause | `Rx_HUD_CanvasPauseMenu`, `Guide`, `Donate` | Server state, player selection and controller actions |
+| Communication | `Rx_HUD_CanvasChat`, `Prompt`, `Notice` | Message history and the existing send paths |
+| Optional score panel | `Rx_HUD_CanvasScorePanel` | Shared player ranking, team credits and map areas |
+| Tab, pause and results | `Rx_HUD_CanvasScoreboard` | Sorted players, buildings, awards and the server's map ballot |
+| Survival | `Rx_HUD_CanvasMain_Survival` | Replicated wave number and next-wave timer |
+
+Short names in the table share the `Rx_HUD_Canvas` prefix. `View` and
+`Form` supply the coordinate transform, fonts, cursor hit regions,
+scrolling, popups and text editing. The existing terminal still uses
+`SelectedPTMenu`. Switching the HUD leaves that preference intact.
+
+### Input and lifetime
+
+- `Rx_PlayerInput` routes Canvas keys and characters before normal bindings.
+  It keeps key releases paired with consumed presses. A settings key capture
+  sees the physical button before navigation remapping.
+- Full-screen menus take focus. A notice can temporarily cover an editor or
+  results board. Dismissing it returns to the current surface. Notices wait
+  for a purchase terminal or a timed display test to finish.
+- Opening the overview or scoreboard suppresses normal match overlays.
+  Match results keep their own chat and ballot state across a pause visit.
+- Participants, building membership and inventory lists use short refresh
+  intervals. The renderer reads changing positions, health, ammo, timers
+  and input focus from the live objects.
+- With the default bindings, K toggles the compact score panel. It keeps
+  the local player visible and points to the full roster for larger matches.
+  The team status action shows local team credits, areas and the current
+  minute's score. The match clock updates through full-screen views.
+- The HUD and menu setting is saved for the next map load. The original
+  Scaleform menus can switch back through `SetCanvasHUD true` in the console.
+
+## Layout profiles
+
+Local settings go in `UDKGame\Config\UDKRenegadeX.ini`. The corresponding
+distribution file is `DefaultRenegadeX.ini`. Edit the existing section and
+keep only one copy of each intended override.
+
+```ini
+[RenX_Game.Rx_HUD_CanvasConfig]
+BaseGlobalScale=1.0
+BaseHorizontalOffset=0.0
+BaseVerticalOffset=0.0
+BaseHorizontalSafeZone=0.0
+BaseVerticalSafeZone=0.0
+BaseMinimapScale=1.0
+BaseMessageScale=1.0
+BaseScoreboardScale=1.0
+BaseOverviewScale=1.0
+BaseTerrainScale=1.0
+MapOverrides=(ProfileName="Field terrain",MapName="CNC-Field",TerrainScale=1.25)
+```
+
+For this standalone config hierarchy, write each array entry directly.
+UDK treated a leading `+` as part of the key in the tested SDK. These
+optional entries illustrate two other selectors.
+
+```ini
+AspectRatioOverrides=(ProfileName="Ultrawide",MinAspectRatio=2.2,MaxAspectRatio=4.0,GlobalScale=0.92,HorizontalSafeZone=24.0)
+ResolutionOverrides=(ProfileName="Small 720p",ResolutionX=1280,ResolutionY=720,MessageScale=0.92,ScoreboardScale=0.95)
+```
+
+The renderer applies all matching aspect ratios, exact resolutions, then
+map names. Positive scale factors multiply. Offsets and safe zones add in
+reference pixels at 720p. Positive offsets move the display right or down.
+Safe zones bring the edges inward. The Interface slider adds a 75–125%
+multiplier. The scoreboard and tactical map also fit themselves inside
+the viewport.
+
+`TerrainScale` calibrates the terrain against the map's world coordinates.
+The supplied Field profile reflects the reference captures. Other maps
+retain 1.0 unless a profile applies. Maps without a terrain texture keep
+the marker grid.
+
+## Verification
+
+The August 2026 SDK compiled the overlay on Win64 and Win32. Win64 loaded
+the menu map, Field and Multiplayer Test. The release runs exited normally.
+The tests used real game processes with scripted input. They covered both
+teams, vehicles, the optional score panel, timed votes, death, respawn,
+spectating, pause and results. Both renderer choices and both terminal
+options were exercised.
+
+Large rosters, rare alerts, special unit counts, a nine-map ballot and
+Survival wave data used controlled states. The Survival test ran on a
+test level. An authored DEF map and live public matches remain unverified.
+Windowed checks covered 640×480, 4:3, 16:10, 16:9 and wide layouts at
+different HUD scales. Higher-resolution checks used 1920×1080 and
+2560×1440 render targets inside a smaller window. Native fullscreen at
+these resolutions still needs testing.
+
+The offline SDK logged version and Discord connection failures. Some earlier
+sessions also faulted in Discord after the game engine closed. Keep those
+reports separate from Canvas script warnings when reviewing the game log.
