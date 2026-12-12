@@ -13,6 +13,15 @@ var Texture2D VehicleEnemyIcon;
 var Texture2D VehicleNeutralIcon;
 var Texture2D PlayerVehicleIcon;
 
+// One small atlas per HUD, shared by the minimap and overview. Store only
+// the neutral art, never any actor, team, position or visibility state.
+const RadarCell = 64;
+const RadarColumns = 8;
+var transient ScriptedTexture RadarAtlas;
+var transient array<Texture> RadarArt;
+var int ReadyArtCount;
+var bool bAtlasUnavailable;
+
 var float MinimapWorldRange;
 var float MinimapX;
 var float MinimapY;
@@ -68,6 +77,8 @@ function Update(float DeltaTime, Rx_HUD HUD)
 	if(HUD.WorldInfo!=None && CachedMapInfoWorld!=HUD.WorldInfo)
 	{
 		CachedMapInfoWorld=HUD.WorldInfo;
+		RadarArt.Length=0;
+		ReadyArtCount=0;
 		MapInfo = Rx_MapInfo(HUD.WorldInfo.GetMapInfo());
 		bRadarListReady=false;
 		bBuildingListReady=false;
@@ -323,9 +334,9 @@ function DrawRadarActor(Actor A, Pawn CenterPawn, bool bOverview)
 	bVehicle=IconType==1 && Rx_Weapon_DeployedBeacon(A)==None;
 	IconSize=GetMarkerSize(A,bOverview);
 	if(A.GetTeamNum()==TEAM_GDI)
-		IconColor=bVehicle ? MakeColor(255,252,178,255) : MakeColor(255,245,135,255);
+		IconColor=bVehicle ? MakeColor(255,239,103,255) : MakeColor(255,245,135,255);
 	else if(A.GetTeamNum()==TEAM_NOD)
-		IconColor=bVehicle ? MakeColor(255,175,165,255) : MakeColor(255,145,135,255);
+		IconColor=bVehicle ? MakeColor(255,119,103,255) : MakeColor(255,145,135,255);
 	else
 		IconColor=bVehicle ? ColorWhite : MakeColor(165,255,235,255);
 	if(Marker.GetUseSquadMarker(CenterPawn.GetTeamNum(),0))
@@ -352,21 +363,88 @@ function DrawRadarActor(Actor A, Pawn CenterPawn, bool bOverview)
 		DrawHexMarker(MapPos.X,MapPos.Y,IconSize*0.42,IconColor);
 }
 
+// DrawRotatedTile accepts only byte colors. Bake a brighter linear tint
+// into the dark stock sprites when a new texture first appears. Opaque
+// writes preserve the source alpha instead of blending over a black tile.
+function PaintRadarArt(Canvas C)
+{
+	local int I;
+	local LinearColor Gain;
+	local Texture Art;
+
+	Gain.R=12;
+	Gain.G=12;
+	Gain.B=12;
+	Gain.A=1.75;
+	C.SetDrawColor(255,255,255,255);
+	for(I=0; I<RadarArt.Length; ++I)
+	{
+		Art=RadarArt[I];
+		C.SetPos((I%RadarColumns)*RadarCell,(I/RadarColumns)*RadarCell);
+		C.DrawTile(Art,RadarCell,RadarCell,0,0,Art.GetSurfaceWidth(),Art.GetSurfaceHeight(),
+			Gain,false,BLEND_Opaque);
+	}
+	ReadyArtCount=RadarArt.Length;
+}
+
+function int RadarArtIndex(Texture Art)
+{
+	local int I;
+
+	if(bAtlasUnavailable)
+		return INDEX_NONE;
+	if(RadarAtlas==None)
+	{
+		RadarAtlas=ScriptedTexture(class'ScriptedTexture'.static.Create(RadarColumns*RadarCell,RadarColumns*RadarCell));
+		if(RadarAtlas==None)
+		{
+			bAtlasUnavailable=true;
+			return INDEX_NONE;
+		}
+		RadarAtlas.Render=PaintRadarArt;
+	}
+	I=RadarArt.Find(Art);
+	if(I==INDEX_NONE && RadarArt.Length<RadarColumns*RadarColumns)
+	{
+		RadarArt.AddItem(Art);
+		RadarAtlas.bNeedsUpdate=true;
+	}
+	// Use the original until the next render tick, and for any custom art
+	// beyond the fixed atlas capacity.
+	return I<ReadyArtCount ? I : INDEX_NONE;
+}
+
 function DrawRadarIcon(Texture Art, vector P, int Yaw, float Size, Color Tint, bool bVehicle)
 {
 	local rotator R;
-	local float UnderlaySize;
+	local float UnderlaySize, U, V, W, H;
+	local int I;
 
-	// Reuse the glow pass to reinforce the translucent vehicle silhouette in
-	// place. An enlarged copy blurs the outline and obscures the front.
 	R.Yaw=Yaw;
-	UnderlaySize=bVehicle ? Size : Size*1.42;
-	Canvas.SetDrawColor(Tint.R,Tint.G,Tint.B,bVehicle ? 220 : 105);
+	if(bVehicle)
+		I=RadarArtIndex(Art);
+	if(bVehicle && I!=INDEX_NONE)
+	{
+		Art=RadarAtlas;
+		U=(I%RadarColumns)*RadarCell;
+		V=(I/RadarColumns)*RadarCell;
+		W=RadarCell;
+		H=RadarCell;
+		UnderlaySize=Size*1.16;
+		Canvas.SetDrawColor(2,10,16,235);
+	}
+	else
+	{
+		W=Art.GetSurfaceWidth();
+		H=Art.GetSurfaceHeight();
+		UnderlaySize=bVehicle ? Size : Size*1.42;
+		Canvas.SetDrawColor(Tint.R,Tint.G,Tint.B,bVehicle ? 220 : 105);
+	}
 	Canvas.SetPos(P.X-UnderlaySize*0.5,P.Y-UnderlaySize*0.5);
-	Canvas.DrawRotatedTile(Art,R,UnderlaySize,UnderlaySize,0,0,Art.GetSurfaceWidth(),Art.GetSurfaceHeight());
+	Canvas.DrawRotatedTile(Art,R,UnderlaySize,UnderlaySize,U,V,W,H);
 	Canvas.SetDrawColor(Tint.R,Tint.G,Tint.B,Tint.A);
 	Canvas.SetPos(P.X-Size*0.5,P.Y-Size*0.5);
-	Canvas.DrawRotatedTile(Art,R,Size,Size,0,0,Art.GetSurfaceWidth(),Art.GetSurfaceHeight());
+	Canvas.DrawRotatedTile(Art,R,Size,Size,U,V,W,H);
 }
 
 function DrawHexMarker(float X, float Y, float Radius, Color C)
@@ -487,8 +565,8 @@ function DrawPlayerMarker(Pawn CenterPawn, bool bOverview)
 	if(Art!=None)
 	{
 		DrawRadarIcon(Art,P,MarkerYaw(Vehicle.GetRadarActorRotation().Yaw,bOverview),
-			20*S,Mint,true);
-		Gap = 5;
+			25*S,Mint,true);
+		Gap = 7;
 	}
 	else
 	{
@@ -685,8 +763,11 @@ function float GetMarkerSize(Actor A, bool bOverview)
 	local float S;
 
 	S = GetMapUIScale(bOverview);
-	if(Rx_Vehicle(A) != None)
-		return (bOverview ? 16 : 14)*S;
+	// The defence sprites have more transparent padding than vehicles.
+	if(Rx_Defence(A)!=None || Rx_Defence_Emplacement(A)!=None)
+		return (bOverview ? 26 : 24)*FMax(0.72,S);
+	if(Rx_Vehicle(A)!=None)
+		return (bOverview ? 23 : 21)*FMax(0.72,S);
 	if(Rx_Weapon_DeployedBeacon(A) != None)
 		return (bOverview ? 13 : 15)*S;
 	return (bOverview ? 8 : 6)*S;

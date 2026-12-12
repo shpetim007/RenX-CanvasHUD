@@ -3,14 +3,13 @@ class Rx_HUD_CanvasChat extends Rx_HUD_CanvasView;
 
 struct HistoryLine
 {
-	var int EntryIndex;
-	var bool bFirst;
+	var int Serial, Part;
 	var string Text;
 };
 
 var array<HistoryLine> Rows;
 var array<Rx_PRI> People;
-var int FilterID, PlayerOffset, PlayerRows, ViewRows, ScrollBack, SeenSerial;
+var int FilterID, PlayerOffset, PlayerRows, ViewRows, ScrollBack, FirstSerial, SeenSerial;
 var int Channel, Caret, Unread;
 var float LastWidth, LastUnit, LastRowH, PeopleLeft;
 var bool bEditing, bCompact, bRefresh;
@@ -50,38 +49,60 @@ function int PersonIndex()
 	return -1;
 }
 
-function Reflow(float W, float RowH)
+function Reflow(float W, float RowH, int NewViewRows)
 {
 	local Rx_HUD.CanvasChatLogEntry Entry;
-	local HistoryLine Row;
+	local HistoryLine Row, Anchor;
 	local array<string> Pieces;
-	local int I, J, OldCount;
+	local int I, J, Start;
+	local bool bRewrap, bReading;
 
-	if(!bRefresh && SeenSerial == RenxHud.CanvasChatSerial && W == LastWidth &&
-		LastUnit == Unit && LastRowH == RowH)
+	bRewrap = bRefresh || W != LastWidth || LastUnit != Unit || LastRowH != RowH;
+	if(!bRewrap && SeenSerial == RenxHud.CanvasChatSerial && ViewRows == NewViewRows)
 		return;
-	OldCount = Rows.Length;
-	Rows.Length = 0;
-	for(I=0; I<RenxHud.CanvasChatHistory.Length; ++I)
+
+	// Remember the message and wrapped line at the top. The HUD discards
+	// old messages once its history fills, so array indices are not stable.
+	bReading = !bRefresh && ScrollBack > 0 && Rows.Length > 0;
+	if(bReading)
+		Anchor = Rows[Max(0,Rows.Length-ViewRows-ScrollBack)];
+	FirstSerial = RenxHud.CanvasChatSerial-RenxHud.CanvasChatHistory.Length+1;
+	if(bRewrap)
+		Rows.Length = 0;
+	else
+	{
+		// Keep already wrapped lines. Only new messages need text measurement.
+		while(I < Rows.Length && Rows[I].Serial < FirstSerial)
+			++I;
+		if(I > 0)
+			Rows.Remove(0,I);
+	}
+	for(I=bRewrap ? 0 : Max(0,SeenSerial+1-FirstSerial); I<RenxHud.CanvasChatHistory.Length; ++I)
 	{
 		Entry = RenxHud.CanvasChatHistory[I];
 		if(Entry.bPrivate != (Channel == 2) ||
 			(Entry.bPrivate && Entry.PlayerID != FilterID) ||
 			(Channel == 1 && !Entry.bTeam))
 			continue;
+		Row.Serial = FirstSerial+I;
 		Wrap(Entry.Text, W, RowH, Pieces);
-		Row.EntryIndex = I;
+		if(bReading && Row.Serial > SeenSerial && Pieces.Length > 0)
+			++Unread;
 		for(J=0; J<Pieces.Length; ++J)
 		{
-			Row.bFirst = J == 0;
+			Row.Part = J;
 			Row.Text = Pieces[J];
 			Rows.AddItem(Row);
 		}
 	}
-	if(ScrollBack > 0 && !bRefresh && SeenSerial != RenxHud.CanvasChatSerial)
+	ViewRows = NewViewRows;
+	if(bReading)
 	{
-		ScrollBack += Max(0,Rows.Length-OldCount);
-		Unread += Max(0,Rows.Length-OldCount);
+		// If the anchor expired, leave the oldest surviving message on top.
+		while(Start+1 < Rows.Length && (Rows[Start+1].Serial < Anchor.Serial ||
+			(Rows[Start+1].Serial == Anchor.Serial && Rows[Start+1].Part <= Anchor.Part)))
+			++Start;
+		ScrollBack = Max(0,Rows.Length-ViewRows-Start);
 	}
 	SeenSerial = RenxHud.CanvasChatSerial;
 	LastWidth = W;
@@ -94,7 +115,7 @@ function Render(float X, float Y, float W, float H, bool bResults)
 {
 	local Rx_HUD.CanvasChatLogEntry Entry;
 	local int I, Start, Item, MaxBack;
-	local float BodyX, BodyW, RowH, RowY, TextH, Bottom, NameW;
+	local float BodyX, BodyW, RowH, RowY, TextH, Bottom, NameW, EditW;
 	local string Caption;
 	local Color BodyInk;
 
@@ -132,13 +153,12 @@ function Render(float X, float Y, float W, float H, bool bResults)
 		W -= 235;
 		Y += 49;
 	}
-	RowH = bCompact ? 19 : 24;
+	RowH = bCompact ? 18 : 24;
 	TextH = RowH-2;
 	NameW = W*0.24;
 	BodyX = X+62+NameW;
 	BodyW = W-BodyX+X-22;
-	ViewRows = Max(1,int((Bottom-Y-49)/RowH));
-	Reflow(BodyW,TextH);
+	Reflow(BodyW,TextH,Max(1,int((Bottom-Y-49)/RowH)));
 	MaxBack = Max(0,Rows.Length-ViewRows);
 	ScrollBack = Clamp(ScrollBack,0,MaxBack);
 	if(ScrollBack == 0)
@@ -147,8 +167,8 @@ function Render(float X, float Y, float W, float H, bool bResults)
 	for(I=0; I<ViewRows && Start+I<Rows.Length; ++I)
 	{
 		RowY = Y+5+I*RowH;
-		Entry = RenxHud.CanvasChatHistory[Rows[Start+I].EntryIndex];
-		if(Rows[Start+I].bFirst)
+		Entry = RenxHud.CanvasChatHistory[Rows[Start+I].Serial-FirstSerial];
+		if(Rows[Start+I].Part == 0)
 		{
 			Label(Entry.Timestamp,X+8,RowY,45,TextH,Dim);
 			Caption = Entry.SpeakerName;
@@ -166,25 +186,29 @@ function Render(float X, float Y, float W, float H, bool bResults)
 	ScrollBar(X+W-14,Y+5,ViewRows*RowH,Rows.Length,ViewRows,Start);
 	if(MaxBack > 0)
 		Region('History',0,X+W-20,Y+5,18,ViewRows*RowH);
+	EditW = W-119;
 	if(Unread > 0)
-		Button('Latest',0,Unread$" NEW",X+W-130,Bottom-70,109,25,true);
+	{
+		EditW -= 111;
+		Button('Latest',0,Unread$" NEW",X+W-213,Bottom-38,103,30,true);
+	}
 
 	if(Notice != "")
 		Label(Notice,X+380,Y-35,W-395,23,SelectedInk);
-	Rect(X+8,Bottom-38,W-119,30,Highlight);
-	Region('Edit',0,X+8,Bottom-38,W-119,30);
+	Rect(X+8,Bottom-38,EditW,30,Highlight);
+	Region('Edit',0,X+8,Bottom-38,EditW,30);
 	Caption = Channel == 2 ? "Private" : (Channel == 1 ? "Team" : "All");
 	if(PC.WorldInfo.NetMode == NM_Standalone)
 		Caption = "Chat is available in multiplayer";
 	else if(bEditing)
-		Caption $= "  " $ EditLine(Draft,Caret,Max(12,int((W-195)/10)));
+		Caption $= "  " $ EditLine(Draft,Caret,Max(12,int((EditW-76)/10)));
 	else if(Draft != "")
 		Caption $= "  " $ Draft;
 	else if(bCompact && !Rx_GRI(PC.WorldInfo.GRI).GetMapVoteStarted() && PC.PlayerReplicationInfo.bAdmin)
 		Caption = "Enter /BeginMapVote to start voting";
 	else
 		Caption $= "  -  Press Enter to chat";
-	Label(Caption,X+15,Bottom-35,W-135,23,Bright);
+	Label(Caption,X+15,Bottom-35,EditW-16,23,Bright);
 	Button('Send',0,"SEND",X+W-102,Bottom-38,94,30,false,PC.WorldInfo.NetMode==NM_Standalone);
 }
 
@@ -215,7 +239,6 @@ function Send()
 	else
 		PC.Say(Draft);
 	CancelEdit();
-	ScrollBack = 0;
 }
 
 function CancelEdit()
@@ -245,6 +268,11 @@ function bool HandleKey(name Key)
 	if(Key == 'Enter')
 	{
 		Send();
+		return true;
+	}
+	if(Key == 'End' && !bEditing)
+	{
+		ScrollBack = 0;
 		return true;
 	}
 	if(Key == 'Tab' && !bCompact)

@@ -1,16 +1,31 @@
 /** The Tab, pause and post-match screens all use the same live team rows. */
 class Rx_HUD_CanvasScoreboard extends Rx_HUD_CanvasView;
 
+// Logical units above and below the rows, shared by all three layouts.
+const RosterHeader = 52;
+const RosterFooter = 24;
+const ResultsPanelY = 544;
+const ResultsPanelH = 198;
+
 struct RosterTotals
 {
 	var int Score, Kills, Deaths, Vehicles;
 	var string Commander;
 };
 
+// Tab, the pause scoreboard and results have different capacities. Paging
+// one must not change which ranks the other two open or resume on.
+struct RosterScroll
+{
+	var int Offset[2];
+};
+
+var RosterScroll Pages[3];
+var int ActivePage;
 var Rx_HUD_CanvasMain Main;
 var Rx_GRI GRI;
 var Rx_HUD_CanvasChat Chat;
-var int Offset[2], Capacity, TeamSize[2], FirstMap, MapFocus, ChosenMap, MapCount;
+var int Capacity, TeamSize[2], FirstMap, MapFocus, ChosenMap, MapCount;
 var bool bResults, bInPause;
 var Texture2D TeamLogo[2], CommanderArt[2];
 
@@ -38,7 +53,7 @@ function Render(bool bPause)
 {
 	local string Server, Title;
 	local float TeamY, TeamH, Margin, Gap, TeamW, RowH, Scale, SafeX, SafeY;
-	local string ScoreKey;
+	local float ExtraH, RowsH;
 	local Color C;
 	local int I, TeamIndex, VisibleRows;
 	local Rx_PRI PRI;
@@ -51,6 +66,7 @@ function Render(bool bPause)
 
 	bResults = GRI.bMatchIsOver && !bPause;
 	bInPause = bPause;
+	ActivePage = bResults ? 2 : (bInPause ? 1 : 0);
 	if(!bPause)
 	{
 		SafeX = FMax(0,Main.LayoutHorizontalSafeZone);
@@ -78,8 +94,12 @@ function Render(bool bPause)
 	Margin = bResults ? 196 : 50;
 	Gap = bResults ? 14 : (bPause ? 24 : 68);
 	TeamW = (1366-2*Margin-Gap)*0.5;
-	TeamY = bResults ? 75 : (bPause ? 129 : 82);
-	TeamH = bResults ? 426 : (bPause ? 454 : 585);
+	// Tab spans the same height on an empty server as it does at 40v40.
+	// On tall displays use the space above and below the 16:9 design area.
+	if(!bPause && !bResults)
+		ExtraH = FMax(0,Canvas.SizeY*Scale/Unit-768);
+	TeamY = bResults ? 70.0 : (bPause ? 116.0 : 56-ExtraH*0.5);
+	TeamH = bResults ? ResultsPanelY-TeamY-8 : (bPause ? 494.0 : 622+ExtraH);
 	if(bResults)
 	{
 		Label(Server,36,22,395,29,Ink);
@@ -92,13 +112,14 @@ function Render(bool bPause)
 	}
 	else if(!bPause)
 	{
-		Label(Server,Margin,44,400,23,Bright);
-		Label(Caps(Title)$"    /    "$Main.MatchClock,475,38,416,30,Bright,1);
+		Label(Server,Margin,TeamY-34,400,22,Bright);
+		Label(Caps(Title)$"    /    "$Main.MatchClock,475,TeamY-39,416,28,Bright,1);
 		Label(MapTitle(PC.WorldInfo.GetMapName(true))$"    /    "$Clock(GRI.ElapsedTime),
-			916,44,400,23,Bright,2);
+			916,TeamY-34,400,22,Bright,2);
 	}
 
-	Capacity = Max(1,int((TeamH-90)/17.0));
+	RowsH = TeamH-RosterHeader-RosterFooter;
+	Capacity = Main.RosterCapacity(RowsH*Unit,Unit,20);
 	// Count both teams before drawing either side so ranks line up across
 	// unequal teams. Totals always include rows outside the current page.
 	TeamSize[0] = 0;
@@ -120,9 +141,7 @@ function Render(bool bPause)
 		Totals[TeamIndex].Vehicles += PRI.GetVehicleKills();
 	}
 	VisibleRows = Clamp(Max(TeamSize[0],TeamSize[1]),1,Capacity);
-	RowH = FMin(23,(TeamH-90)/VisibleRows);
-	if(!bResults)
-		TeamH = 90+RowH*VisibleRows;
+	RowH = FMin(20,RowsH/VisibleRows);
 	for(I=0; I<2; ++I)
 		DrawTeam(I,Margin+I*(TeamW+Gap),TeamY,TeamW,TeamH,RowH,Totals[I]);
 
@@ -132,27 +151,16 @@ function Render(bool bPause)
 			Chat = new class'Rx_HUD_CanvasChat';
 		Chat.Update(0,RenxHud);
 		Chat.SetViewScale(Scale,Main.LayoutHorizontalOffset,Main.LayoutVerticalOffset);
-		Chat.Render(196,515,645,227,true);
-		DrawMapVote(851,515,319,227);
+		Chat.Render(196,ResultsPanelY,645,ResultsPanelH,true);
+		DrawMapVote(851,ResultsPanelY,319,ResultsPanelH);
 		DrawCursor();
-	}
-	else
-	{
-		if(!bPause)
-		{
-			ScoreKey=Main.BoundKey("GBA_ShowScores");
-			if(ScoreKey!="")
-				Label("RELEASE  "$ScoreKey$"  TO CLOSE",Margin,TeamY+TeamH+79,310,17,Ink);
-		}
-		if(TeamSize[0]>Capacity || TeamSize[1]>Capacity)
-			Label("PGUP / PGDN    SCROLL ROSTERS",448,TeamY+TeamH+79,470,17,Ink,1);
 	}
 }
 
 function DrawTeam(int TeamIndex, float X, float Y, float W, float H, float RowH, RosterTotals Totals)
 {
-	local int I, PlayerCount, Row, RankIndex;
-	local float TextH, RowY, TextY, NameW;
+	local int I, PlayerCount, Row, RankIndex, FirstRow;
+	local float TextH, RowY, TextY, NameW, Top, RowsH, FootY, RankSize;
 	local Rx_PRI PRI;
 	local Color C, RowC;
 	local string NameText, TeamName;
@@ -161,27 +169,35 @@ function DrawTeam(int TeamIndex, float X, float Y, float W, float H, float RowH,
 	C = TeamIndex == TEAM_GDI ? Main.GDIColor : Main.NodColor;
 	TeamName = TeamIndex == TEAM_GDI ? "GDI" : "NOD";
 	PlayerCount = TeamSize[TeamIndex];
-	Offset[TeamIndex] = Clamp(Offset[TeamIndex],0,Max(0,PlayerCount-Capacity));
-	TextH = FMin(20,RowH-1);
+	FirstRow = Clamp(Pages[ActivePage].Offset[TeamIndex],0,Max(0,PlayerCount-Capacity));
+	Pages[ActivePage].Offset[TeamIndex] = FirstRow;
+	Top = Y+RosterHeader;
+	RowsH = H-RosterHeader-RosterFooter;
+	FootY = Top+RowsH;
+	TextH = FMin(18,RowH*0.96);
+	RankSize = RowH;
 	bShowRole = !bResults && (TeamIndex==PC.GetTeamNum()
 		|| (PC.PlayerReplicationInfo!=None && PC.PlayerReplicationInfo.bOnlySpectator));
 	NameW = W*(bShowRole ? 0.34 : 0.51)-49;
 
-	// Compact headers keep the faction and objective score prominent. The
-	// background ends at the last shared row instead of filling empty space.
-	Rect(X,Y,W,38,MakeColor(3,13,21,184));
-	Main.DrawTextureAspect(TeamLogo[TeamIndex],LeftEdge+(X+10)*Unit,TopEdge+(Y+5)*Unit,28*Unit,28*Unit,C);
-	Label(TeamName,X+47,Y+4,74,29,C);
-	Label(PlayerCount$(PlayerCount==1 ? " PLAYER" : " PLAYERS"),X+122,Y+10,W*0.38,18,Ink);
-	Label(Main.GetTeamScore(GRI,TeamIndex),X+W*0.63,Y+3,W*0.37-13,31,C,2);
-	Rect(X,Y+38,W,22,MakeColor(17,40,54,183));
-	Label("#",X+4,Y+40,22,17,Dim,1);
-	Label("PLAYER",X+49,Y+40,NameW,17,Dim);
+	// Only shade occupied rows on Tab. The empty middle stays transparent
+	// while the totals and building strips stay anchored to the bottom.
+	Rect(X,Y,W,32,MakeColor(3,13,21,184));
+	Main.DrawTextureAspect(TeamLogo[TeamIndex],LeftEdge+(X+9)*Unit,TopEdge+(Y+4)*Unit,24*Unit,24*Unit,C);
+	Label(TeamName,X+40,Y+3,68,25,C);
+	Label(PlayerCount$(PlayerCount==1 ? " PLAYER" : " PLAYERS"),X+105,Y+8,W*0.38,17,Ink);
+	Label(Main.GetTeamScore(GRI,TeamIndex),X+W*0.63,Y+2,W*0.37-13,27,C,2);
+	Rect(X,Y+32,W,RosterHeader-32,MakeColor(17,40,54,183));
+	Label("#",X+4,Y+34,22,16,Dim,1);
+	Label("PLAYER",X+49,Y+34,NameW,16,Dim);
 	if(bShowRole)
-		Label("ROLE",X+W*0.35,Y+40,W*0.16,17,Dim);
-	Columns(X,Y+40,W,17,"SCORE","K","D","VEH","PING",Dim);
+		Label("ROLE",X+W*0.35,Y+34,W*0.16,16,Dim);
+	Columns(X,Y+34,W,16,"SCORE","K","D","VEH","PING",Dim);
 
-	Rect(X,Y+60,W,H-88,MakeColor(1,9,16,(bInPause || bResults) ? 169 : 118));
+	if(bInPause || bResults)
+		Rect(X,Top,W,RowsH,MakeColor(1,9,16,169));
+	else if(PlayerCount>0)
+		Rect(X,Top,W,Min(Capacity,PlayerCount)*RowH,MakeColor(1,9,16,118));
 	PlayerCount = 0;
 	Row = 0;
 	for(I=0; I<Main.CachedSortedPlayers.Length && Row<Capacity; ++I)
@@ -190,9 +206,9 @@ function DrawTeam(int TeamIndex, float X, float Y, float W, float H, float RowH,
 		if(PRI == None || PRI.GetTeamNum() != TeamIndex)
 			continue;
 		++PlayerCount;
-		if(PlayerCount <= Offset[TeamIndex])
+		if(PlayerCount <= FirstRow)
 			continue;
-		RowY = Y+61+Row*RowH;
+		RowY = Top+Row*RowH;
 		TextY = RowY+(RowH-TextH)*0.5;
 		bLocal = PRI == PC.PlayerReplicationInfo;
 		RowC = bLocal ? Main.NeutralColor : (PRI.bIsCommander ? C :
@@ -207,36 +223,36 @@ function DrawTeam(int TeamIndex, float X, float Y, float W, float H, float RowH,
 
 		Label(PlayerCount,X+3,TextY,23,TextH,RowC,1);
 		RankIndex = Clamp(PRI.VRank/3,0,3);
-		Picture(Main.VetRankTextures[RankIndex],X+35-RowH*0.62,RowY-RowH*0.12,RowH*1.24,RowH*1.24,true);
+		Picture(Main.VetRankTextures[RankIndex],X+35-RankSize*0.5,RowY+(RowH-RankSize)*0.5,RankSize,RankSize,true);
 		NameText = (PRI.bIsCommander ? "[C] " : (PRI.bIsAFK ? "[AFK] " : "")) $ PRI.GetHumanReadableName();
 		Label(NameText,X+49,TextY,NameW,TextH,RowC);
 		if(bShowRole)
-			Label(Main.GetScoreboardRole(PRI),X+W*0.35,TextY+1,W*0.165,TextH*0.87,Ink);
+			Label(Main.GetScoreboardRole(PRI),X+W*0.35,TextY+TextH*0.04,W*0.165,TextH*0.92,Ink);
 		Columns(X,TextY,W,TextH,string(PRI.GetRenScore()),string(PRI.GetRenKills()),string(PRI.Deaths),
 			string(PRI.GetVehicleKills()),PRI.bBot ? "-" : string(PRI.Ping*4),RowC);
 		++Row;
 	}
 	if(TeamSize[TeamIndex]>Capacity)
 	{
-		ScrollBar(X+W-10,Y+61,H-90,TeamSize[TeamIndex],Capacity,Offset[TeamIndex]);
+		ScrollBar(X+W-10,Top,RowsH,TeamSize[TeamIndex],Capacity,FirstRow);
 		if(bResults || bInPause)
-			Region(TeamIndex==0 ? 'TeamScrollGDI' : 'TeamScrollNod',TeamIndex,X+W-13,Y+61,14,H-90);
+			Region(TeamIndex==0 ? 'TeamScrollGDI' : 'TeamScrollNod',TeamIndex,X+W-13,Top,14,RowsH);
 	}
 
-	Rect(X,Y+H-28,W,28,MakeColor(9,27,37,182));
-	Rect(X,Y+H-28,W,1,MakeColor(166,210,224,66));
-	Label("TOTAL",X+11,Y+H-23,80,18,Ink);
+	Rect(X,FootY,W,RosterFooter,MakeColor(9,27,37,182));
+	Rect(X,FootY,W,1,MakeColor(166,210,224,66));
+	Label("TOTAL",X+11,FootY+4,80,17,Ink);
 	if(TeamSize[TeamIndex]>Capacity)
-		Label((Offset[TeamIndex]+1)$"-"$(Offset[TeamIndex]+Row)$" / "$TeamSize[TeamIndex],
-			X+94,Y+H-23,W*0.28,18,Dim);
-	Columns(X,Y+H-24,W,20,string(Totals.Score),string(Totals.Kills),string(Totals.Deaths),string(Totals.Vehicles),"",C);
+		Label((FirstRow+1)$"-"$(FirstRow+Row)$" / "$TeamSize[TeamIndex],
+			X+94,FootY+4,W*0.28,17,Dim);
+	Columns(X,FootY+3,W,18,string(Totals.Score),string(Totals.Kills),string(Totals.Deaths),string(Totals.Vehicles),"",C);
 
 	if(bResults)
 		DrawAwards(TeamIndex,TeamIndex == 0 ? 31 : 1181,Y,154,Totals.Commander,C);
 	if(TeamIndex == 0)
-		DrawBase(TeamIndex,Main.CachedGDIBuildings,C,X,Y+H+6,W);
+		DrawBase(TeamIndex,Main.CachedGDIBuildings,X,Y+H+6,W);
 	else
-		DrawBase(TeamIndex,Main.CachedNodBuildings,C,X,Y+H+6,W);
+		DrawBase(TeamIndex,Main.CachedNodBuildings,X,Y+H+6,W);
 }
 
 function Columns(float X, float Y, float W, float H, string Score, string Kills, string Deaths,
@@ -266,9 +282,9 @@ function Award(float X, float Y, float W, string Title, string Person, Color C, 
 	Label(Person == "" ? "-" : class'Rx_HUD_CanvasMain'.static.StripMarkup(Person),X+24,Y+21,W-48,24,C,1);
 }
 
-function DrawBase(int TeamIndex, array<Rx_Building> Buildings, Color C, float X, float Y, float W)
+function DrawBase(int TeamIndex, array<Rx_Building> Buildings, float X, float Y, float W)
 {
-	local int I, Alive, Count, ColumnsPerRow;
+	local int I, ColumnsPerRow;
 	local float H, CellH, CellW;
 	local Rx_TeamInfo Team;
 	local string StateText;
@@ -293,14 +309,10 @@ function DrawBase(int TeamIndex, array<Rx_Building> Buildings, Color C, float X,
 	{
 		if(!Main.IsBuildingReady(Buildings[I]))
 			continue;
-		++Count;
-		if(!Buildings[I].IsDestroyed())
-			++Alive;
 		Main.DrawBuildingStatusCell(Buildings[I],LeftEdge+(X+(I%ColumnsPerRow)*CellW)*Unit,
 			TopEdge+(Y+I/ColumnsPerRow*CellH)*Unit,(CellW-3)*Unit,(CellH-3)*Unit,Unit);
 	}
 	Canvas.Font = MenuFont;
-	Label("BASE  "$Alive$"/"$Count,X,Y+H-62,W,20,C,1);
 	if(TeamIndex<GRI.Teams.Length)
 		Team = Rx_TeamInfo(GRI.Teams[TeamIndex]);
 	if(Team != None && Team.bHasHarv)
@@ -314,6 +326,7 @@ function DrawBase(int TeamIndex, array<Rx_Building> Buildings, Color C, float X,
 function DrawMapVote(float X, float Y, float W, float H)
 {
 	local int I, Index, Leader, Seconds;
+	local float RowY, RowH;
 	local string Heading, NextTitle;
 	local bool bOpen, bHover;
 	Panel(X,Y,W,H);
@@ -343,20 +356,22 @@ function DrawMapVote(float X, float Y, float W, float H)
 		X+10,Y+32,W-20,21,Bright);
 	MapFocus = Clamp(MapFocus,0,Max(0,MapCount-1));
 	FirstMap = ScrollTo(FirstMap,MapFocus,MapCount,6);
+	RowH = (H-60)/6;
 	for(I=0; I<6 && I+FirstMap<MapCount; ++I)
 	{
 		Index = I+FirstMap;
-		bHover = bOpen && Region('MapVote',Index,X+6,Y+58+I*27,W-20,27);
+		RowY = Y+54+I*RowH;
+		bHover = bOpen && Region('MapVote',Index,X+6,RowY,W-20,RowH);
 		if(Index == ChosenMap || bHover || Index == MapFocus)
-			Rect(X+6,Y+58+I*27,W-20,26,Highlight);
-		Label(GRI.MapVotes[Index],X+12,Y+59+I*27,33,22,Ink,2);
+			Rect(X+6,RowY,W-20,RowH-1,Highlight);
+		Label(GRI.MapVotes[Index],X+12,RowY,33,RowH-2,Ink,2);
 		Label((Index == ChosenMap ? "> " : "")$MapTitle(GRI.MapVoteList[Index]),
-			X+59,Y+59+I*27,W-82,22,Index == ChosenMap ? Main.HealthColor : Ink);
+			X+59,RowY,W-82,RowH-2,Index == ChosenMap ? Main.HealthColor : Ink);
 	}
 	if(MapCount>6)
 	{
-		ScrollBar(X+W-13,Y+58,162,MapCount,6,FirstMap);
-		Region('MapScroll',0,X+W-17,Y+58,17,162);
+		ScrollBar(X+W-13,Y+54,6*RowH,MapCount,6,FirstMap);
+		Region('MapScroll',0,X+W-17,Y+54,17,6*RowH);
 	}
 }
 
@@ -377,17 +392,17 @@ function Vote(int Index)
 
 function bool HandleKey(name Key)
 {
-	local int Delta;
+	local int I, Delta;
 	if(bResults && Chat != None)
 	{
-		if(Chat.bEditing || Key == 'Enter' || (PointerX<851 && PointerY>=515 && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
+		if(Chat.bEditing || Key == 'Enter' || (PointerX<851 && PointerY>=ResultsPanelY && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
 			return Chat.HandleKey(Key);
 		if(Key=='Home' || Key=='End')
 		{
 			MapFocus = Key=='Home' ? 0 : Max(0,MapCount-1);
 			return true;
 		}
-		if(Key=='Up' || Key=='Down' || (PointerY>=515 && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
+		if(Key=='Up' || Key=='Down' || (PointerY>=ResultsPanelY && (Key=='MouseScrollDown' || Key=='MouseScrollUp')))
 		{
 			MapFocus = Clamp(MapFocus+((Key=='Up' || Key=='MouseScrollUp') ? -1 : 1),0,Max(0,MapCount-1));
 			return true;
@@ -403,8 +418,8 @@ function bool HandleKey(name Key)
 		Delta = (Key=='PageUp' || Key=='PageDown') ? Capacity : 3;
 		if(Key=='PageUp' || Key=='MouseScrollUp')
 			Delta = -Delta;
-		Offset[0] = Clamp(Offset[0]+Delta,0,Max(0,TeamSize[0]-Capacity));
-		Offset[1] = Clamp(Offset[1]+Delta,0,Max(0,TeamSize[1]-Capacity));
+		for(I=0; I<2; ++I)
+			Pages[ActivePage].Offset[I] = Clamp(Pages[ActivePage].Offset[I]+Delta,0,Max(0,TeamSize[I]-Capacity));
 		return true;
 	}
 	return false;
@@ -419,7 +434,7 @@ function bool Click(int MX, int MY)
 		switch(Action)
 		{
 			case 'TeamScrollGDI': case 'TeamScrollNod':
-				Offset[Index] = ScrollPosition(Action,TeamSize[Index],Capacity);
+				Pages[ActivePage].Offset[Index] = ScrollPosition(Action,TeamSize[Index],Capacity);
 				return true;
 			case 'MapScroll':
 				FirstMap = ScrollPosition(Action,MapCount,6);

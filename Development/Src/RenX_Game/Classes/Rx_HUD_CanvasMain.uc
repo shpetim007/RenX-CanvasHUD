@@ -437,6 +437,13 @@ function DrawFullScoreboard(optional bool bInPause)
 	Board.Render(bInPause);
 }
 
+// Use the available pixels for dense rosters. Keep lines legible at 720p
+// and allow paging before they shrink to the size of individual strokes.
+function int RosterCapacity(float Height, float Unit, float MaxRowH)
+{
+	return Max(1,int(Height/FMax(1,FClamp(13.5,9.75*Unit,MaxRowH*Unit))));
+}
+
 function RefreshScoreboardCache(Rx_GRI GRI)
 {
 	local int I;
@@ -540,23 +547,26 @@ function DrawOverviewMap()
 function DrawOverviewRoster(float X, float Y, float W, float H)
 {
 	local float PlayerH, Gap, CharacterW, CountH;
+	local int CountRows;
 
-	Gap=8*OverviewUnit;
-	CharacterW=(W-Gap)*0.54;
 	if(RenxHud.PlayerOwner.GetTeamNum()>TEAM_NOD ||
 		(RenxHud.PlayerOwner.PlayerReplicationInfo!=None && RenxHud.PlayerOwner.PlayerReplicationInfo.bOnlySpectator))
-		DrawSpectatorRoster(X,Y,W,H);
-	else
 	{
-		RefreshOverviewCountRows();
-		// Fit both catalogues on the same baseline grid. Reserve at least
-		// half the side panel for player rows when a map has extra classes.
-		CountH=FMin(H*0.5,(34+16*Max(CachedCharacterRows.Length,CachedVehicleRows.Length))*OverviewUnit);
-		PlayerH=H-Gap-CountH;
-		DrawOverviewPlayerTable(X,Y,W,PlayerH);
-		DrawOverviewCountTable(X,Y+PlayerH+Gap,CharacterW,H-PlayerH-Gap,"INFANTRY",CachedCharacterRows);
-		DrawOverviewCountTable(X+CharacterW+Gap,Y+PlayerH+Gap,W-CharacterW-Gap,H-PlayerH-Gap,"VEHICLES",CachedVehicleRows);
+		DrawSpectatorRoster(X,Y,W,H);
+		return;
 	}
+
+	RefreshOverviewCountRows();
+	// Two infantry columns and one vehicle column leave space for a full
+	// team above them, without losing the zero counts or custom classes.
+	Gap=6*OverviewUnit;
+	CharacterW=(W-Gap)*0.66;
+	CountRows=Max(1,Max((CachedCharacterRows.Length+1)/2,CachedVehicleRows.Length));
+	CountH=FMin(H*0.36,(30+14*CountRows)*OverviewUnit);
+	PlayerH=H-Gap-CountH;
+	DrawOverviewPlayerTable(X,Y,W,PlayerH);
+	DrawOverviewCountTable(X,Y+PlayerH+Gap,CharacterW,CountH,"INFANTRY",CachedCharacterRows,2,CountRows);
+	DrawOverviewCountTable(X+CharacterW+Gap,Y+PlayerH+Gap,W-CharacterW-Gap,CountH,"VEHICLES",CachedVehicleRows,1,CountRows);
 }
 
 function DrawRosterPanel(float X, float Y, float W, float H)
@@ -573,9 +583,9 @@ function DrawRosterHeading(string Title, float X, float Y, float W, Color C)
 	RangeText=string(OverviewPlayers)$(OverviewPlayers==1 ? " PLAYER" : " PLAYERS");
 	if(OverviewPlayers>OverviewRows)
 		RangeText=string(FirstOverviewRow+1)$"-"$Min(FirstOverviewRow+OverviewRows,OverviewPlayers)$" / "$OverviewPlayers;
-	DrawTextAt(Title,X+10*S,Y+5*S,C,0.54*S,0,W*0.61);
-	DrawTextAt(RangeText,X+W-10*S,Y+7*S,ColorWhite,0.45*S,2,W*0.32);
-	DrawAccent(X+10*S,Y+27*S,W-20*S,FMax(S,1),MakeColor(139,186,205,88));
+	DrawTextAt(Title,X+9*S,Y+3*S,C,0.51*S,0,W*0.61);
+	DrawTextAt(RangeText,X+W-9*S,Y+4*S,ColorWhite,0.43*S,2,W*0.32);
+	DrawAccent(X+9*S,Y+23*S,W-18*S,FMax(S,1),MakeColor(139,186,205,88));
 }
 
 function DrawSpectatorRoster(float X, float Y, float W, float H)
@@ -591,27 +601,27 @@ function DrawSpectatorRoster(float X, float Y, float W, float H)
 		return;
 	RefreshScoreboardCache(GRI);
 	S = OverviewUnit;
-	RowH = 20*S;
-	OverviewRows = Max(1,int((H-55*S)/RowH));
 	OverviewPlayers = CachedSortedPlayers.Length;
+	OverviewRows = RosterCapacity(H-44*S,S,16);
+	RowH = FMin(16*S,(H-44*S)/Clamp(OverviewPlayers,1,OverviewRows));
 	FirstOverviewRow = Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
 	DrawRosterPanel(X,Y,W,H);
 	DrawRosterHeading("SPECTATOR   /   BOTH TEAMS",X,Y,W,NeutralColor);
-	DrawTextAt("PLAYER",X+8*S,Y+31*S,ColorWhite,0.43*S,0);
-	DrawTextAt("SCORE",X+W*0.68,Y+31*S,ColorWhite,0.43*S,2,W*0.2);
-	DrawTextAt("K",X+W*0.83,Y+31*S,ColorWhite,0.43*S,2);
-	DrawTextAt("D",X+W-8*S,Y+31*S,ColorWhite,0.43*S,2);
+	DrawTextAt("PLAYER",X+8*S,Y+25*S,ColorWhite,0.43*S,0);
+	DrawTextAt("SCORE",X+W*0.68,Y+25*S,ColorWhite,0.43*S,2,W*0.2);
+	DrawTextAt("K",X+W*0.83,Y+25*S,ColorWhite,0.43*S,2);
+	DrawTextAt("D",X+W-8*S,Y+25*S,ColorWhite,0.43*S,2);
 	for(I=FirstOverviewRow; I<Min(OverviewPlayers,FirstOverviewRow+OverviewRows); ++I)
 	{
 		PRI = Rx_PRI(CachedSortedPlayers[I]);
 		if(PRI==None)
 			continue;
 		C = PRI.GetTeamNum()==TEAM_GDI ? GDIColor : NodColor;
-		RowY = Y+51*S+(I-FirstOverviewRow)*RowH;
-		DrawTextAt(PRI.GetHumanReadableName(),X+8*S,RowY,C,0.47*S,0,W*0.46);
-		DrawTextAt(string(PRI.GetRenScore()),X+W*0.68,RowY,ColorWhite,0.46*S,2,W*0.19);
-		DrawTextAt(string(PRI.GetRenKills()),X+W*0.83,RowY,ColorWhite,0.46*S,2,W*0.13);
-		DrawTextAt(string(PRI.Deaths),X+W-8*S,RowY,ColorWhite,0.46*S,2,W*0.13);
+		RowY = Y+42*S+(I-FirstOverviewRow)*RowH;
+		DrawTextAt(PRI.GetHumanReadableName(),X+8*S,RowY,C,RowH/36,0,W*0.46);
+		DrawTextAt(string(PRI.GetRenScore()),X+W*0.68,RowY,ColorWhite,RowH/36,2,W*0.19);
+		DrawTextAt(string(PRI.GetRenKills()),X+W*0.83,RowY,ColorWhite,RowH/36,2,W*0.13);
+		DrawTextAt(string(PRI.Deaths),X+W-8*S,RowY,ColorWhite,RowH/36,2,W*0.13);
 	}
 	if(OverviewPlayers==0)
 		DrawTextAt("No players on the field",X+W*0.5,Y+62*S,ColorWhite,0.50*S,1,W-20*S);
@@ -633,16 +643,21 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 	S=OverviewUnit;
 	if(GRI==None || W<120*S)
 		return;
-	RowH=18*S;
-	OverviewRows=Max(1,int((H-53*S)/RowH));
 	TeamIndex=RenxHud.PlayerOwner.GetTeamNum();
 	RefreshScoreboardCache(GRI);
+	OverviewPlayers=0;
+	for(I=0;I<CachedSortedPlayers.Length;++I)
+		if(CachedSortedPlayers[I]!=None && CachedSortedPlayers[I].GetTeamNum()==TeamIndex)
+			++OverviewPlayers;
+	OverviewRows=RosterCapacity(H-44*S,S,16);
+	FirstOverviewRow=Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
+	RowH=FMin(16*S,(H-44*S)/Clamp(OverviewPlayers,1,OverviewRows));
 	DrawRosterPanel(X,Y,W,H);
 	C=MakeColor(151,187,205,255);
-	DrawTextAt("PLAYER",X+10*S,Y+31*S,C,0.41*S,0);
-	DrawTextAt("CR",X+W*0.43,Y+31*S,C,0.41*S,2);
-	DrawTextAt("CLASS",X+W*0.46,Y+31*S,C,0.41*S,0);
-	DrawTextAt("VEHICLE",X+W*0.74,Y+31*S,C,0.41*S,0,W*0.24);
+	DrawTextAt("PLAYER",X+10*S,Y+25*S,C,0.41*S,0);
+	DrawTextAt("CR",X+W*0.43,Y+25*S,C,0.41*S,2);
+	DrawTextAt("CLASS",X+W*0.46,Y+25*S,C,0.41*S,0);
+	DrawTextAt("VEHICLE",X+W*0.74,Y+25*S,C,0.41*S,0,W*0.24);
 	Row=0;
 	for(I=0;I<CachedSortedPlayers.Length;++I)
 	{
@@ -657,20 +672,18 @@ function DrawOverviewPlayerTable(float X, float Y, float W, float H)
 			if(PRI.isSpy())
 				ClassText="[SPY] "$ClassText;
 			VehicleText=VehicleClass!=None ? VehicleClass.default.UIString : "";
-			RowY=Y+49*S+(Row-FirstOverviewRow)*RowH;
+			RowY=Y+42*S+(Row-FirstOverviewRow)*RowH;
 			bLocal=PRI==RenxHud.PlayerOwner.PlayerReplicationInfo;
 			if(bLocal || (Row&1)==1)
 				DrawAccent(X,RowY,W,RowH,bLocal ? MakeColor(39,191,168,62) : MakeColor(124,181,216,16));
 			C=bLocal ? NeutralColor : ColorWhite;
-			DrawTextAt(PRI.GetHumanReadableName(),X+10*S,RowY,C,0.48*S,0,W*0.30);
-			DrawTextAt(string(int(PRI.GetCredits())),X+W*0.43,RowY,ColorWhite,0.46*S,2,W*0.10);
-			DrawTextAt(ClassText,X+W*0.46,RowY,ColorWhite,0.46*S,0,W*0.26);
-			DrawTextAt(VehicleText,X+W*0.74,RowY,ColorWhite,0.46*S,0,W*0.26-8*S);
+			DrawTextAt(PRI.GetHumanReadableName(),X+10*S,RowY,C,RowH/36,0,W*0.30);
+			DrawTextAt(string(int(PRI.GetCredits())),X+W*0.43,RowY,ColorWhite,RowH/36,2,W*0.10);
+			DrawTextAt(ClassText,X+W*0.46,RowY,ColorWhite,RowH/36,0,W*0.26);
+			DrawTextAt(VehicleText,X+W*0.74,RowY,ColorWhite,RowH/36,0,W*0.26-8*S);
 		}
 		++Row;
 	}
-	OverviewPlayers=Row;
-	FirstOverviewRow=Clamp(FirstOverviewRow,0,Max(0,OverviewPlayers-OverviewRows));
 	DrawRosterHeading(TeamIndex==TEAM_GDI ? "GDI ROSTER" : "NOD ROSTER",X,Y,W,TeamIndex==TEAM_GDI ? GDIColor : NodColor);
 }
 
@@ -787,38 +800,38 @@ function BuildOverviewCountRows(out array<OverviewCountRow> CharacterRows,
 }
 
 function DrawOverviewCountTable(float X, float Y, float W, float H,
-	string Title, array<OverviewCountRow> Rows)
+	string Title, array<OverviewCountRow> Rows, int Columns, int CountRows)
 {
 	local int I;
-	local float S, RowH, RowY;
+	local float S, RowH, RowY, ColumnW, ColumnX;
 	local Color C;
 
 	S=OverviewUnit;
 	DrawRosterPanel(X,Y,W,H);
-	DrawTextAt(Title,X+10*S,Y+5*S,MakeColor(186,218,231,255),0.46*S,0,W-18*S);
-	DrawAccent(X+10*S,Y+24*S,W-20*S,FMax(S,1),MakeColor(139,186,205,88));
-	if(Rows.Length==0)
-		return;
-	RowH=(H-34*S)/Max(1,Max(CachedCharacterRows.Length,CachedVehicleRows.Length));
+	DrawTextAt(Title,X+8*S,Y+4*S,MakeColor(186,218,231,255),0.43*S,0,W-16*S);
+	DrawAccent(X+8*S,Y+21*S,W-16*S,FMax(S,1),MakeColor(139,186,205,88));
+	RowH=(H-30*S)/CountRows;
+	ColumnW=W/Columns;
+	if(Columns>1)
+		DrawAccent(X+ColumnW,Y+25*S,1,H-30*S,MakeColor(139,186,205,60));
 	for(I=0;I<Rows.Length;++I)
 	{
-		RowY=Y+29*S+I*RowH;
+		ColumnX=X+(I/CountRows)*ColumnW;
+		RowY=Y+25*S+(I%CountRows)*RowH;
 		C=Rows[I].Count>0 ? ColorWhite : MakeColor(156,177,190,222);
-		DrawTextAt(Rows[I].Label,X+10*S,RowY,C,RowH/36,0,W-45*S);
-		DrawTextAt(string(Rows[I].Count),X+W-10*S,RowY,Rows[I].Count>0 ? NeutralColor : C,RowH/36,2,23*S);
+		DrawTextAt(Rows[I].Label,ColumnX+8*S,RowY,C,RowH/36,0,ColumnW-36*S);
+		DrawTextAt(string(Rows[I].Count),ColumnX+ColumnW-8*S,RowY,Rows[I].Count>0 ? NeutralColor : C,RowH/36,2,18*S);
 	}
 }
 
-// A single strip for each base, shared by the live scoreboard, pause and
-// tactical map. Team identity belongs in the label, not on each building.
+// A single strip for each team, shared by Tab, pause and the tactical map.
 function DrawBaseStatus(int TeamIndex, array<Rx_Building> Buildings, float X, float Y,
 	float W, float H, float S)
 {
-	local int I, Count, Alive;
-	local float LabelW, CellW, StartX, MidY;
+	local int I, Count;
+	local float CellW, StartX, MidY;
 	local Rx_TeamInfo Team;
 	local Rx_Vehicle Harvester;
-	local Color Tint;
 
 	if(W<=0 || H<=0 || RenxHud.WorldInfo.GRI==None)
 		return;
@@ -826,35 +839,25 @@ function DrawBaseStatus(int TeamIndex, array<Rx_Building> Buildings, float X, fl
 		Team=Rx_TeamInfo(RenxHud.WorldInfo.GRI.Teams[TeamIndex]);
 	for(I=0;I<Buildings.Length;++I)
 		if(IsBuildingReady(Buildings[I]))
-		{
 			++Count;
-			if(!Buildings[I].IsDestroyed())
-				++Alive;
-		}
-	if(Count==0 && (Team==None || !Team.bHasHarv))
-		return;
 
 	S=FMin(S,FMin(H/53,W/340));
-	Tint=TeamIndex==TEAM_GDI ? GDIColor : NodColor;
-	LabelW=83*S;
 	MidY=Y+H*0.5;
-	DrawTextAt(TeamIndex==TEAM_GDI ? "GDI BASE" : "NOD BASE",X+12*S,MidY-17*S,
-		Tint,0.42*S,0,LabelW-14*S);
-	DrawTextAt(Alive$" / "$Count,X+12*S,MidY-2*S,ColorWhite,0.54*S,0,LabelW-14*S);
 	if(Team!=None && Team.bHasHarv)
 	{
 		Harvester=Team.CurrentHarvester;
-		DrawTextAt("HARVESTER",X+W-12*S,MidY-19*S,MakeColor(157,188,202,255),0.40*S,2,LabelW-14*S);
+		DrawTextAt("HARVESTER",X+W-12*S,MidY-19*S,MakeColor(157,188,202,255),0.40*S,2,69*S);
 		DrawTextAt(Harvester==None ? "DOWN" : "ACTIVE",X+W-12*S,MidY-4*S,
-			Harvester==None ? NodColor : ColorWhite,0.50*S,2,LabelW-14*S);
+			Harvester==None ? NodColor : ColorWhite,0.50*S,2,69*S);
 		if(Harvester!=None && Harvester.HealthMax>0)
 			DrawBar(X+W-72*S,Round(MidY+15*S),60*S,FMax(1,Round(2*S))+2,
 				Harvester.Health,Harvester.HealthMax,MakeColor(110,222,115,255));
+		W-=83*S;
 	}
 	if(Count==0)
 		return;
 
-	CellW=FMin(61*S,(W-2*LabelW)/Count);
+	CellW=FMin(66*S,(W-12*S)/Count);
 	StartX=X+(W-CellW*Count)*0.5;
 	for(I=0;I<Buildings.Length;++I)
 		if(IsBuildingReady(Buildings[I]))
