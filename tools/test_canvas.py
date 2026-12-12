@@ -14,6 +14,9 @@ import zipfile
 import canvas
 
 
+POWERSHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
+
+
 class DistributionTest(unittest.TestCase):
     def test_manifest_covers_canvas_classes_and_hooks(self):
         required = {p.relative_to(canvas.ROOT).as_posix()
@@ -85,6 +88,85 @@ class OverlayTest(unittest.TestCase):
     def snapshot(self):
         return {p.relative_to(self.sdk).as_posix(): p.read_bytes()
                 for p in self.sdk.rglob("*") if p.is_file()}
+
+    def powershell_fixture(self):
+        (self.sdk / "Binaries").mkdir()
+        (self.repo / "tools").mkdir()
+        shutil.copyfile(self.manifest, self.repo / "tools/canvas-files.json")
+        script = Path(__file__).resolve().parents[1] / "Install-CanvasHUD.ps1"
+        shutil.copyfile(script, self.repo / script.name)
+
+    def run_installer(self, *args, fail=False):
+        command = [POWERSHELL, "-NoProfile", "-NonInteractive", "-NoLogo"]
+        if args and args[0] == "-Command":
+            command.extend(args)
+        else:
+            command.extend(["-File", "./Install-CanvasHUD.ps1", str(self.sdk), *args])
+        result = subprocess.run(command, cwd=self.repo, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(result.returncode != 0, fail, result.stdout)
+        return result.stdout
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell unavailable")
+    def test_powershell_preview_install_and_repeat(self):
+        self.powershell_fixture()
+        (self.repo / self.existing).write_bytes(b"// \xa9\xe9\n")
+        before = self.snapshot()
+        self.assertIn(b"3 files to apply", self.run_installer("-WhatIf"))
+        self.assertEqual(self.snapshot(), before)
+        self.run_installer()
+        self.assertEqual((self.sdk / self.existing).read_bytes(), b"// \xa9\xe9\r\n")
+        self.assertEqual((self.sdk / self.config).read_bytes(), self.overlay[self.config])
+        self.assertEqual(canvas.plan(self.sdk), [])
+        installed = self.snapshot()
+        self.assertIn(b"0 files to apply", self.run_installer())
+        self.assertEqual(self.snapshot(), installed)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell unavailable")
+    def test_powershell_conflict_blocks_every_change(self):
+        self.powershell_fixture()
+        (self.sdk / self.added).write_bytes(b"local changes")
+        before = self.snapshot()
+        self.assertIn(b"No files changed", self.run_installer(fail=True))
+        self.assertEqual(self.snapshot(), before)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell unavailable")
+    def test_powershell_build_requires_compiler_before_install(self):
+        self.powershell_fixture()
+        before = self.snapshot()
+        self.assertIn(b"Missing Win64 compiler", self.run_installer("-Build", fail=True))
+        self.assertEqual(self.snapshot(), before)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell unavailable")
+    def test_powershell_rejects_escape_from_sdk(self):
+        self.powershell_fixture()
+        bad = "Development/Src/Example/Classes/../../../../../Outside.uc"
+        manifest = self.repo / "tools/canvas-files.json"
+        entries = json.loads(manifest.read_text(encoding="utf-8"))
+        entries[bad] = None
+        manifest.write_text(json.dumps(entries), encoding="utf-8")
+        before = self.snapshot()
+        self.assertIn(b"Unexpected overlay path", self.run_installer(fail=True))
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / "Outside.uc").exists())
+
+    @unittest.skipUnless(shutil.which("powershell.exe"), "Requires Windows file sharing")
+    def test_powershell_locked_last_file_rolls_back_earlier_files(self):
+        self.powershell_fixture()
+        # Allow the config to be read during preflight but block its replacement.
+        names = [self.existing, self.added, self.config]
+        hashes = json.loads(self.manifest.read_text(encoding="utf-8"))
+        (self.repo / "tools/canvas-files.json").write_text(
+            json.dumps({name: hashes[name] for name in names}), encoding="utf-8")
+        before = self.snapshot()
+        result = self.run_installer(
+            "-Command",
+            "$root = (Get-Item -LiteralPath '../sdk').FullName\n"
+            f"$file = [IO.File]::Open((Join-Path $root '{self.config}'), 'Open', 'Read', 'Read')\n"
+            "try { & ./Install-CanvasHUD.ps1 $root } finally { $file.Dispose() }",
+            fail=True)
+        self.assertIn(b"3 files to apply", result)
+        self.assertEqual(self.snapshot(), before)
 
     def test_install_twice(self):
         (self.sdk / "unrelated").write_bytes(b"leave alone")

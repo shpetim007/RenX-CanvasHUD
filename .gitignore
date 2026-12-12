@@ -4,9 +4,13 @@
 !/.gitignore
 !/README.md
 !/AGENTS.md
+!/Install-CanvasHUD.ps1
 !/docs/
 /docs/*
 !/docs/*.md
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.webp
 !/tools/
 /tools/*
 !/tools/*.py

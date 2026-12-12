@@ -3,6 +3,8 @@
 *.ini text eol=crlf
 *.md text eol=lf
 *.py text eol=lf
+*.ps1 text eol=crlf
+*.webp binary
 *.json text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf
