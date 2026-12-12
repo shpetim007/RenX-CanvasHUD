@@ -23,8 +23,11 @@ actions are dimmed and skipped during navigation.
   select a player or the host. The conversation is filtered by recipient.
   Enter starts editing or sends the message. Escape cancels the edit.
 - The wheel scrolls the list under the pointer. Page keys move a screen at
-  a time in history. New lines keep the current reading position until you
-  return to the bottom. Click the unread count to catch up.
+  a time in history. When you scroll up, incoming messages and your own
+  replies leave the top line in place. The unread count includes only
+  messages in the selected channel. Click it or press End outside the
+  editor to follow the newest messages again. If the line you are reading
+  leaves the 200-message history, the oldest remaining line stays in view.
 - Donations use other human members of the same team. Enter an amount and
   choose the recipient or team. The amount must be positive and within the
   available balance. Individual donations unlock two minutes after joining.

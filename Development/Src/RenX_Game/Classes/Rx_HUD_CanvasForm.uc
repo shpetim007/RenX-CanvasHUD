@@ -39,6 +39,13 @@ function string Describe(int ID, int Value)
 
 function Change(int ID, int Value);
 
+// Skirmish, server selection and hosting share the same setup panel.
+function SetupFooter(string Hint, optional bool bImportant, optional float HintWidth=690)
+{
+	Rect(175,606,1016,1,Border);
+	Label(Hint,192,620,HintWidth,21,bImportant ? Bright : Dim);
+}
+
 function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanvasFieldKind Kind,
 	float X, float Y, float W, float H, optional float Ratio=0.52, optional bool bDisabled)
 {
@@ -52,7 +59,7 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 
 	BoxX = X+W*Ratio;
 	BoxW = W*(1-Ratio);
-	TextH = FMin(23,H*0.85);
+	TextH = FMin(20,H*0.80);
 	if(!bDisabled)
 	{
 		Cell.ID = ID;
@@ -76,13 +83,13 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 	Label(Title,X+5,Y+(H-TextH)*0.5,W*Ratio-11,TextH,C);
 	if(Kind==CFK_Check)
 	{
-		Side = FMin(23,H-6);
+		Side = FMin(18,H-6);
 		BoxX += BoxW-Side-5;
 		Y += (H-Side)*0.5;
 		Rect(BoxX-1,Y-1,Side+2,Side+2,Border);
-		Picture(Texture2D'RenXResources.DropDownBG_Button_Up',BoxX,Y,Side,Side);
+		Rect(BoxX,Y,Side,Side,Backdrop);
 		if(Value!=0)
-			Label("X",BoxX,Y-1,Side,Side+2,C,1);
+			Rect(BoxX+4,Y+4,Side-8,Side-8,bDisabled ? DisabledInk : MakeColor(119,225,244,255));
 		return;
 	}
 
@@ -93,25 +100,18 @@ function Field(int ID, string Title, int Value, int Minimum, int Maximum, ECanva
 		BarW = FMax(24,FMin(BoxW-54,W*0.34));
 		if(!bDisabled)
 			Fields[Fields.Length-1].Width = BarW;
-		Rect(BoxX,Y+H*0.5-4,BarW,8,Border);
-		Rect(BoxX+1,Y+H*0.5-3,BarW-2,6,Backdrop);
-		Rect(BoxX+1,Y+H*0.5-2,(BarW-2)*Fraction,4,Ink);
-		Rect(BoxX+(BarW-6)*Fraction,Y+H*0.5-8,6,16,C);
+		Rect(BoxX,Y+H*0.5-1,BarW,3,Border);
+		Rect(BoxX,Y+H*0.5-1,BarW*Fraction,3,Ink);
+		Rect(BoxX+(BarW-4)*Fraction,Y+H*0.5-7,4,15,C);
 		Label(Caption,BoxX+BarW+4,Y+(H-TextH)*0.5,BoxW-BarW-8,TextH,C,2,0.90);
 		return;
 	}
 
-	Side = FMin(H-5,28);
+	Side = FMin(H-5,25);
 	BoxW -= 5;
 	Y += (H-Side)*0.5;
-	Rect(BoxX-1,Y-1,BoxW+2,Side+2,Border);
-	if(bDisabled)
-	{
-		Rect(BoxX,Y,BoxW,Side,Backdrop);
-		C = Dim;
-	}
-	else
-		Picture(Texture2D'RenXResources.DropDownBG_up',BoxX,Y,BoxW,Side);
+	Rect(BoxX,Y,BoxW,Side,bDisabled ? Backdrop : MakeColor(39,79,99,152));
+	Rect(BoxX,Y+Side-1,BoxW,1,Border);
 	if(Kind==CFK_Step)
 	{
 		Label(Caption,BoxX+21,Y+(Side-TextH)*0.5,BoxW-42,TextH,C,1);

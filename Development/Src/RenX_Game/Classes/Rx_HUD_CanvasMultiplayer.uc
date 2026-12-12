@@ -339,43 +339,43 @@ function Render()
 		HostMenu.Render();
 		return;
 	}
-	Button('Mode',0,"ONLINE",207,165,131,34,!bLAN && !bFilters);
-	Button('Mode',1,"LOCAL",339,165,131,34,bLAN && !bFilters);
-	Button('Filters',0,"FILTERS",471,165,143,34,bFilters);
-	Button('Host',0,"HOST",615,165,117,34);
-	Button('Back',0,"BACK",1118,165,125,34);
-	Panel(199,200,1044,455);
+	Button('Mode',0,"ONLINE",169,161,130,34,!bLAN && !bFilters);
+	Button('Mode',1,"LOCAL",300,161,130,34,bLAN && !bFilters);
+	Button('Filters',0,"FILTERS",431,161,143,34,bFilters);
+	Button('Host',0,"HOST",575,161,117,34);
+	Button('Back',0,"BACK",1072,161,125,34);
+	Panel(161,200,1044,455);
 	if(bFilters)
 	{
 		DrawFilters();
 		return;
 	}
-	Label("SERVER LIST",222,220,518,28,Ink);
-	Header(0,"MAP",222,87);
-	Header(1,"SERVER NAME",310,358);
-	Header(2,"PLAYERS",669,94);
-	Header(3,"PING",764,64);
+	Label("SERVER LIST",184,222,518,24,Ink);
+	Header(0,"MAP",184,87);
+	Header(1,"SERVER NAME",272,358);
+	Header(2,"PLAYERS",631,94);
+	Header(3,"PING",726,64);
 	First = Clamp(First,0,Max(0,VisibleServers.Length-PageRows));
 	for(I=0; I<PageRows && First+I<VisibleServers.Length; ++I)
 		DrawServer(First+I,300+I*45);
 	if(VisibleServers.Length>0)
 	{
 		DrawDetails(Game.ListServers[VisibleServers[ServerIndex]]);
-		Label(Status(),222,606,605,25,Ink);
+		SetupFooter(Status(),false,590);
 	}
 	else
 	{
-		Label(Status(),234,403,972,29,Dim,1);
-		Label("F5 to refresh. I to enter an address.",222,606,605,25,Ink);
+		Label(Status(),197,407,972,25,Dim,1);
+		SetupFooter("F5 to refresh. I to enter an address.",false,590);
 	}
 	if(VisibleServers.Length>PageRows)
 	{
-		ScrollBar(839,300,268,VisibleServers.Length,PageRows,First);
-		Region('ServerScroll',0,833,298,22,275);
+		ScrollBar(801,300,268,VisibleServers.Length,PageRows,First);
+		Region('ServerScroll',0,795,298,22,275);
 	}
-	Button('Join',0,"JOIN",855,619,131,36,false,VisibleServers.Length==0);
-	Button('Direct',0,"ENTER IP",987,619,128,36);
-	Button('Refresh',0,bPending ? "CANCEL" : "REFRESH",1116,619,127,36);
+	Button('Join',0,"JOIN",797,614,120,34,false,VisibleServers.Length==0);
+	Button('Direct',0,"ENTER IP",933,614,120,34);
+	Button('Refresh',0,bPending ? "CANCEL" : "REFRESH",1069,614,122,34);
 	if(Connection.bEnabled)
 		Connection.Render();
 }
@@ -398,26 +398,28 @@ function DrawServer(int I, float Y)
 	S = Game.ListServers[VisibleServers[I]];
 	N = FindPicture(S.MapName);
 	bStar = Favourites.Find(Endpoint(S))>=0;
-	if(Region('Server',I,222,Y,606,43) || I==ServerIndex)
-		Rect(222,Y,606,43,I==ServerIndex ? MakeColor(133,12,23,204) : Highlight);
-	else
-		Rect(222,Y,606,43,MakeColor(18,76,101,140));
+	if(Region('Server',I,184,Y,606,43) || I==ServerIndex)
+		Rect(184,Y,606,43,Highlight);
+	else if((I&1)==1)
+		Rect(184,Y,606,43,MakeColor(105,160,193,23));
+	if(I==ServerIndex)
+		Rect(184,Y,2,43,SelectedInk);
 	C = I==ServerIndex ? Bright : Ink;
-	Picture(MapImages[N].Art,225,Y+2,80,39);
-	Rect(225,Y+24,80,17,Backdrop);
-	Label(MapImages[N].Title,227,Y+23,76,17,Bright,1);
+	Picture(MapImages[N].Art,187,Y+2,80,39);
+	Rect(187,Y+24,80,17,Backdrop);
+	Label(MapImages[N].Title,189,Y+23,76,17,Bright,1);
 	Title = S.NamePrefix=="" ? S.ServerName : S.NamePrefix@S.ServerName;
-	Label(Title,315,Y+1,340,23,C);
-	Label(GameMode(S)$"  ("$S.GameVersion$")",315,Y+23,275,17,Ink);
+	Label(Title,277,Y+1,331,21,C);
+	Label(GameMode(S)$"  ("$S.GameVersion$")",277,Y+23,275,17,Dim);
 	if(S.Ranked)
-		Picture(Trophy,597,Y+23,17,17,true);
+		Picture(Trophy,559,Y+23,17,17,true);
 	if(S.bPassword)
-		Picture(Lock,643,Y+22,16,17,true);
-	Picture(Star,618,Y+22,18,18,true,bStar ? 1.0 : 0.25);
-	if(Region('Star',I,616,Y+20,24,23))
-		Rect(615,Y+40,23,2,Ink);
-	Label(S.NumPlayers$" / "$S.MaxPlayers,674,Y+10,84,22,C,1);
-	Label(S.Ping<0 ? "-" : string(S.Ping),766,Y+10,60,22,C,1);
+		Picture(Lock,605,Y+22,16,17,true);
+	Picture(Star,580,Y+22,18,18,true,bStar ? 1.0 : 0.25);
+	if(Region('Star',I,578,Y+20,24,23))
+		Rect(577,Y+40,23,2,Ink);
+	Label(S.NumPlayers$" / "$S.MaxPlayers,636,Y+11,84,20,C,1);
+	Label(S.Ping<0 ? "-" : string(S.Ping),728,Y+11,60,20,C,1);
 }
 
 function string YesNo(bool Value)
@@ -429,20 +431,20 @@ function DrawDetails(Rx_Game.ServerInfo S)
 {
 	local int N;
 	N = FindPicture(S.MapName);
-	Label(S.ServerName,875,218,343,29,Ink,1);
-	Panel(890,254,311,156);
-	Picture(MapImages[N].Art,892,256,307,152);
-	Label(MapImages[N].Title,875,421,212,21,Ink);
-	Label(S.NumPlayers$" / "$S.MaxPlayers$" players",1089,421,128,21,Ink,2);
-	Label("Time    "$S.TimeLimit$" min",875,448,165,21,Ink);
-	Label("Mines    "$S.MineLimit,1050,448,171,21,Ink);
-	Label("Vehicles    "$S.VehicleLimit,875,475,165,21,Ink);
-	Label("Crates    "$YesNo(S.CratesEnabled),1050,475,171,21,Ink);
-	Label("Password    "$YesNo(S.bPassword),875,502,165,21,Ink);
-	Label("Ranked    "$YesNo(S.Ranked),1050,502,171,21,Ink);
-	Label("Team shuffle    "$YesNo(S.TeamMode==3 || S.TeamMode==6),875,529,165,21,Ink);
-	Label("Steam    "$(S.SteamRequired ? "Required" : "Optional"),1050,529,171,21,Ink);
-	Label(Endpoint(S),876,558,346,20,Dim);
+	Label(S.ServerName,837,222,343,24,Ink,1);
+	Rect(818,224,1,358,Border);
+	Picture(MapImages[N].Art,854,256,307,152);
+	Label(MapImages[N].Title,837,421,212,20,Ink);
+	Label(S.NumPlayers$" / "$S.MaxPlayers$" players",1051,421,128,20,Ink,2);
+	Label("Time    "$S.TimeLimit$" min",837,448,165,20,Ink);
+	Label("Mines    "$S.MineLimit,1012,448,171,20,Ink);
+	Label("Vehicles    "$S.VehicleLimit,837,475,165,20,Ink);
+	Label("Crates    "$YesNo(S.CratesEnabled),1012,475,171,20,Ink);
+	Label("Password    "$YesNo(S.bPassword),837,502,165,20,Ink);
+	Label("Ranked    "$YesNo(S.Ranked),1012,502,171,20,Ink);
+	Label("Team shuffle    "$YesNo(S.TeamMode==3 || S.TeamMode==6),837,529,165,20,Ink);
+	Label("Steam    "$(S.SteamRequired ? "Required" : "Optional"),1012,529,171,20,Ink);
+	Label(Endpoint(S),838,558,346,20,Dim);
 }
 
 function string Describe(int ID, int Value)
@@ -489,20 +491,20 @@ function Change(int ID, int Value)
 
 function DrawFilters()
 {
-	Label("FILTER SERVERS",247,229,676,30,Ink);
-	Field(0,"Game mode",Max(0,ModeChoices.Find(ModeFilter)),0,ModeChoices.Length-1,CFK_List,245,283,459,40,0.40);
-	Field(1,"Map",Max(0,MapChoices.Find(MapFilter)),0,MapChoices.Length-1,CFK_List,245,331,459,40,0.40);
-	Field(2,"Capacity",CapacityFilter,0,3,CFK_List,245,379,459,40,0.40);
-	Field(3,"Free slots",SlotsFilter,0,16,CFK_List,245,427,459,40,0.40);
-	Field(4,"Password",PasswordFilter,0,2,CFK_List,245,475,459,40,0.40);
-	Field(5,"Ranked",RankedFilter,0,2,CFK_List,738,283,445,40,0.43);
-	Field(6,"Region label",RegionFilter,0,6,CFK_List,738,331,445,40,0.43);
-	Field(7,"Registered maps only",int(bInstalled),0,1,CFK_Check,738,379,445,40,0.84);
-	Field(8,"Favourites only",int(bFavouritesOnly),0,1,CFK_Check,738,427,445,40,0.84);
-	Paragraph("Regions match labels in server names. Unlabelled servers appear under Any.",743,480,439,75,22,Dim);
-	Label(VisibleServers.Length$" matching servers",246,592,499,28,Ink);
-	Button('Reset',0,"RESET",861,587,161,39);
-	Button('Filters',0,"DONE",1029,587,161,39);
+	Label("FILTER SERVERS",201,227,676,24,Ink);
+	Field(0,"Game mode",Max(0,ModeChoices.Find(ModeFilter)),0,ModeChoices.Length-1,CFK_List,201,283,456,36,0.40);
+	Field(1,"Map",Max(0,MapChoices.Find(MapFilter)),0,MapChoices.Length-1,CFK_List,201,331,456,36,0.40);
+	Field(2,"Capacity",CapacityFilter,0,3,CFK_List,201,379,456,36,0.40);
+	Field(3,"Free slots",SlotsFilter,0,16,CFK_List,201,427,456,36,0.40);
+	Field(4,"Password",PasswordFilter,0,2,CFK_List,201,475,456,36,0.40);
+	Field(5,"Ranked",RankedFilter,0,2,CFK_List,709,283,456,36,0.43);
+	Field(6,"Region label",RegionFilter,0,6,CFK_List,709,331,456,36,0.43);
+	Field(7,"Registered maps only",int(bInstalled),0,1,CFK_Check,709,379,456,36,0.84);
+	Field(8,"Favourites only",int(bFavouritesOnly),0,1,CFK_Check,709,427,456,36,0.84);
+	Paragraph("Regions match labels in server names. Unlabelled servers appear under Any.",714,480,440,75,20,Dim);
+	SetupFooter(VisibleServers.Length$" matching servers");
+	Button('Reset',0,"RESET",903,614,136,34);
+	Button('Filters',0,"DONE",1055,614,136,34);
 	RenderPopup();
 }
 

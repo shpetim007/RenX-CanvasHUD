@@ -6,7 +6,7 @@ available through the [renderer setting](../README.md#switch-renderers).
 
 | Default control | Action |
 | --- | --- |
-| Tab | Show team rosters, scores and building status |
+| Hold Tab | Check both teams and their bases while moving. Release to return to the normal HUD. |
 | M | Open the tactical overview with map markers, team roster and unit counts |
 | K | Toggle the compact standings panel |
 | Wheel or Page Up and Page Down | Scroll a long roster or the map ballot under the pointer |
@@ -16,6 +16,42 @@ available through the [renderer setting](../README.md#switch-renderers).
 
 The [main menu](main-menu.md) and pause menu share video, audio, input and
 interface settings. Bindings can differ between player profiles.
+
+## Reading the HUD
+
+The mint needle points where you are looking. It stays upright on the
+rotating minimap and turns on the north-up overview. On foot, the small
+white center marks your position. In a vehicle, the silhouette follows
+the hull, so you can look to one side and still see which way the vehicle
+faces. Smaller dots show visible infantry contacts. Both maps use brighter
+vehicle and secondary defense icons with a dark edge. Enemy contacts still
+depend on the game's visibility rules, including team spots.
+
+Tab keeps the totals and building icons at the bottom even on a quiet
+server. M and **Escape → Scoreboard** use the same building display.
+GDI is on the left and Nod on the right. Below each icon, the upper blue
+bar shows armor, when present, and the lower green bar shows health.
+The green bar under **Harvester** tracks its health. A destroyed building
+shows its status or rebuild timer.
+
+At the default HUD size on Field at 1920×1080, Tab, the pause scoreboard
+and match results fit 40 players per side. M shows the full 40-player
+team alongside the terrain and keeps unit counts below the roster. On
+widescreen displays, K splits long standings into two columns and reads
+down the left column first.
+
+HUD scale, screen size and map-specific unit lists affect how many names
+fit. When the roster spans pages, the range shows which names are visible.
+Use the wheel or Page Up and Page Down to see the rest. Tab, pause and
+results each remember their own page. Team totals include everyone.
+K keeps your own rank visible and points to the full scoreboard if
+space runs out.
+
+Commanders can start a team message with `/C` or `/R`. A pink message
+appears above the reticle for about 4 or 8 seconds respectively, including
+the fade. A new order replaces the previous one there. Both stay in the
+chat history. Only messages the server identifies as commander chat
+trigger this display.
 
 ## Which code runs
 
@@ -115,13 +151,17 @@ teams, vehicles, the optional score panel, timed votes, death, respawn,
 spectating, pause and results. Both renderer choices and both terminal
 options were exercised.
 
-Large rosters, rare alerts, special unit counts, a nine-map ballot and
-Survival wave data used controlled states. The Survival test ran on a
-test level. An authored DEF map and live public matches remain unverified.
-Windowed checks covered 640×480, 4:3, 16:10, 16:9 and wide layouts at
-different HUD scales. Higher-resolution checks used 1920×1080 and
-2560×1440 render targets inside a smaller window. Native fullscreen at
-these resolutions still needs testing.
+The 40v40 layout check used bots and local player records. A loopback
+match tested chat replies while reading older messages, channel filters
+and the 200-message history limit. Rare alerts, special unit counts,
+a nine-map ballot and Survival wave data used controlled states. The
+Survival test ran on a test level. An authored DEF map and live public
+matches remain unverified.
+
+Windowed checks included 640×460, 640×480, 1366×768 and 1920×1080, plus 16:10
+and wide layouts at different HUD scales. The 2560×1440 check used a
+render target inside a smaller window. Native fullscreen still needs
+testing.
 
 The offline SDK logged version and Discord connection failures. Some earlier
 sessions also faulted in Discord after the game engine closed. Keep those

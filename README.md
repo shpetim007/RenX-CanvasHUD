@@ -4,6 +4,8 @@ A UE3 Canvas implementation of the Renegade X gameplay HUD, pause menu
 and main menu. Canvas is the default. The original Scaleform interface
 remains selectable, and the purchase terminal keeps its own setting.
 
+[Download the source ZIP](https://github.com/shpetim007/RenX-CanvasHUD/archive/refs/heads/main.zip) · [Install using PowerShell](#install) · [Switch renderers](#switch-renderers)
+
 **Target** | **Contents**
 --- | ---
 August 2026 Totem Arts SDK | 42 UnrealScript files and `DefaultRenegadeX.ini`
@@ -11,26 +13,58 @@ August 2026 Totem Arts SDK | 42 UnrealScript files and `DefaultRenegadeX.ini`
 [Main menu](docs/main-menu.md) | Skirmish, server browser, hosting, settings and controls
 [Pause menu](docs/pause-menu.md) | Scoreboard, guide, chat, votes, donations and settings
 
+## Screenshots
+
+| Main menu | Skirmish |
+| :---: | :---: |
+| [![Canvas main menu](docs/screenshots/main-menu.webp)](docs/screenshots/main-menu.webp) | [![Skirmish map selection](docs/screenshots/skirmish.webp)](docs/screenshots/skirmish.webp) |
+| **Tab · 40 players per team** | **M · Tactical overview** |
+| [![Transparent scoreboard with both teams and building status](docs/screenshots/scoreboard.webp)](docs/screenshots/scoreboard.webp) | [![Field map with a 40-player roster, spotted contacts and unit counts](docs/screenshots/overview.webp)](docs/screenshots/overview.webp) |
+
+Open a screenshot to see it at full size. The 1920×1080 Field captures
+use bots and local test players to show an 80-player match.
+
 ## Install
 
-Use a working copy of the matching SDK. The SDK supplies the engine, maps,
-assets and original Scaleform code. This repository contains only the
-[changed game files](tools/canvas-files.json), documentation and tools.
+Close the game and the editor. Clone this repository or extract the source ZIP.
+Open PowerShell in the folder containing `Install-CanvasHUD.ps1`. Set
+`$sdk` to the Totem Arts SDK folder containing `Binaries`, `Development`
+and `UDKGame`. The SDK supplies the engine, maps and original GFx assets.
 
-Run these commands in PowerShell at the repository root with Python 3.9+
-installed. Set `$sdk` to the directory containing `Binaries`, `Development`
-and `UDKGame`.
+### Windows PowerShell 5.1 or PowerShell 7
+
+The first command after setting the path previews the installation.
+The second installs the sources and builds the Win64 scripts. This works
+without Python or Git.
 
 ```powershell
 $sdk = "$env:USERPROFILE\Downloads\SdkRenX\SVNRenX"
+.\Install-CanvasHUD.ps1 -Sdk $sdk -WhatIf -Verbose
+.\Install-CanvasHUD.ps1 -Sdk $sdk -Build
+```
+
+Omit `-Build` to copy the sources only. After a successful build you can
+launch the game directly.
+
+```powershell
+Start-Process -FilePath "$sdk\Binaries\Win64\UDK.exe" -WorkingDirectory $sdk -ArgumentList 'RenX-MenuMap -nosteam -dx9'
+```
+
+### Python 3.9 or newer
+
+To install with Python, use the same SDK path and follow the
+[build steps](#build-and-play) below.
+
+```powershell
 python tools\canvas.py check "$sdk"
 python tools\canvas.py install "$sdk"
 ```
 
-The installer checks all targets before writing. It accepts the matching
-SDK originals and files already identical to this overlay. Resolve any
-reported differences before installing. The message `0 files to apply, 43
-already current` means the SDK already has this version.
+Both installers check every [overlay file](tools/canvas-files.json)
+before writing. They accept matching SDK originals and files already
+identical to this version. Back up and reconcile any reported changes,
+including previous overlay versions. The message `0 files to apply, 43
+already current` confirms the sources are up to date.
 
 ## Build and play
 

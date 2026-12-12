@@ -76,7 +76,8 @@ if (!(Test-Path -LiteralPath $python)) { $python = 'python' }
   replacing CRLF with LF. Retain the original source encoding. Preserve
   SDK changes when moving to another release.
 - Keep the repository small. Commit the overlay, its tools and relevant
-  documentation. Exclude compiled packages, maps, binaries, screenshots,
-  local UDK profiles, test drivers, logs, archives and SDK snapshots.
+  documentation, including the curated menu previews in `docs/screenshots/`.
+  Exclude other screenshots, compiled packages, maps, binaries, local UDK
+  profiles, test drivers, logs, archives and SDK snapshots.
   Review `git diff --cached --stat` and newly added paths before committing.
   Use the [export commands](README.md#develop-and-share) for handoff.

@@ -225,9 +225,9 @@ function Render()
 {
 	local string Help;
 	BeginView();
-	Button('Tab',0,"MAP",207,165,130,34,Tab==0);
-	Button('Tab',1,"GAME",338,165,130,34,Tab==1,Maps.Length==0);
-	Panel(199,200,1044,455);
+	Button('Tab',0,"MAP",169,161,130,34,Tab==0);
+	Button('Tab',1,"GAME",300,161,130,34,Tab==1,Maps.Length==0);
+	Panel(161,200,1044,455);
 	if(Maps.Length>0)
 	{
 		if(Tab==0)
@@ -239,9 +239,9 @@ function Render()
 			Help = "Tactic is saved with this map. The SDK applies attack strength during play.";
 		Drag();
 	}
-	Label(Notice!="" ? Notice : Help,225,607,724,28,Ink);
-	Button('Back',0,"BACK",978,619,134,36);
-	Button('Launch',0,"LAUNCH",1113,619,130,36,false,Maps.Length==0);
+	SetupFooter(Notice!="" ? Notice : Help,Notice!="");
+	Button('Back',0,"BACK",903,614,136,34);
+	Button('Launch',0,"LAUNCH",1055,614,136,34,false,Maps.Length==0);
 	RenderPopup();
 }
 
@@ -251,28 +251,38 @@ function DrawMaps()
 	local float Y;
 	local Rx_UIDataProvider_MapInfo Item;
 	Item = Maps[SelectedMap];
-	Field(0,"GAME MODE",Mode,0,Modes.Length-1,CFK_List,253,237,392,32,0.38);
+	Field(0,"Game mode",Mode,0,Modes.Length-1,CFK_List,201,237,442,32,0.38);
 	First = Clamp(First,0,Max(0,Maps.Length-MapRows));
 	for(I=0; I<MapRows && I+First<Maps.Length; ++I)
 	{
 		N = I+First;
 		Y = 289+I*25;
-		if(Region('Map',N,256,Y,368,25) || SelectedMap==N)
-			Rect(256,Y,368,25,Highlight);
-		Label(MapTitle(Maps[N]),265,Y+1,339,22,SelectedMap==N ? SelectedInk : Bright);
+		if(Region('Map',N,201,Y,422,25) || SelectedMap==N)
+			Rect(201,Y,422,25,Highlight);
+		if(SelectedMap==N)
+			Rect(201,Y,2,25,SelectedInk);
+		Label(MapTitle(Maps[N]),212,Y+2,402,21,SelectedMap==N ? Bright : Ink);
 	}
-	ScrollBar(632,289,275,Maps.Length,MapRows,First);
 	if(Maps.Length>MapRows)
-		Region('ListScroll',0,625,289,22,275);
+	{
+		ScrollBar(634,289,275,Maps.Length,MapRows,First);
+		Region('ListScroll',0,627,289,22,275);
+	}
 
-	Panel(720,239,462,233);
-	Picture(Preview,722,241,458,229);
-	Label("Size    "$Fallback(Item.Size),721,484,246,22,Ink);
-	Label("Style    "$Fallback(Item.Style),721,510,246,22,Ink);
-	Label("Recommended players    "$Fallback(Item.NumPlayers),721,536,246,22,Ink);
-	Label("Air vehicles    "$Fallback(Item.AirVehicles),981,484,210,22,Ink);
-	Label("Tech buildings    "$Item.TechBuildings,981,510,210,22,Ink);
-	Label("Base defences    "$Fallback(Item.BaseDefences),981,536,210,22,Ink);
+	Rect(672,237,1,327,Border);
+	Picture(Preview,703,237,462,231);
+	MapDetail("Size",Fallback(Item.Size),703,485);
+	MapDetail("Style",Fallback(Item.Style),703,511);
+	MapDetail("Recommended players",Fallback(Item.NumPlayers),703,537);
+	MapDetail("Air vehicles",Fallback(Item.AirVehicles),949,485);
+	MapDetail("Tech buildings",string(Item.TechBuildings),949,511);
+	MapDetail("Base defences",Fallback(Item.BaseDefences),949,537);
+}
+
+function MapDetail(string Caption, string Value, float X, float Y)
+{
+	Label(Caption,X,Y+1,119,18,Dim);
+	Label(Value,X+122,Y,94,20,Bright,2);
 }
 
 function string Fallback(string Value)
@@ -287,8 +297,8 @@ function DrawRules()
 	for(I=0; I<2; ++I)
 	{
 		K = 4*I;
-		X = 235+507*I;
-		Label(I==0 ? "GDI" : "NOD",X,209,441,28,I==0 ? MakeColor(255,207,73,255) : MakeColor(255,80,66,255));
+		X = 201+508*I;
+		Label(I==0 ? "GDI" : "NOD",X,211,456,24,I==0 ? MakeColor(255,207,73,255) : MakeColor(255,80,66,255));
 		Field(K+1,"Bot difficulty", I==0 ? Rules.GDIDifficulty : Rules.NodDifficulty,0,
 			class'Rx_GFxFrontEnd_Skirmish'.default.Difficulties.Length-1,CFK_List,X,239,456,31);
 		Field(K+2,"Tactic", I==0 ? Rules.GDITactic : Rules.NodTactic,0,
@@ -296,17 +306,17 @@ function DrawRules()
 		Field(K+3,"Attack strength",I==0 ? Rules.GDIAttack : Rules.NodAttack,0,100,CFK_Range,X,307,456,31);
 		Field(K+4,"Team size",I==0 ? Rules.GDICount : Rules.NodCount,1,16,CFK_Range,X,341,456,31);
 	}
-	Rect(235,386,964,1,Border);
-	Field(9,"Starting team",Rules.Team,0,2,CFK_List,235,397,456,31);
-	Field(10,"Starting credits",Rules.Credits/50,0,200,CFK_Range,235,433,456,31);
-	Field(11,"Time limit",Rules.TimeIndex,0,class'Rx_GFxFrontEnd_Skirmish'.default.TimeLimitPresets.Length-1,CFK_List,235,469,456,31);
-	Field(12,"Mine limit",Rules.MineIndex,0,class'Rx_GFxFrontEnd_Skirmish'.default.MineLimitPresets.Length-1,CFK_List,235,505,456,31);
-	Field(13,"Vehicle limit",Rules.VehicleIndex,0,Max(0,class'Rx_GFxFrontEnd_Skirmish'.default.VehicleLimit-7),CFK_Step,235,541,456,31);
-	Field(14,"Friendly fire",int(Rules.bFriendlyFire),0,1,CFK_Check,742,397,456,31,0.86);
-	Field(15,"Repair buildings",int(Rules.bRepair),0,1,CFK_Check,742,433,456,31,0.86);
-	Field(16,"Base destruction",int(Rules.bDestruction),0,1,CFK_Check,742,469,456,31,0.86);
-	Field(17,"End game pedestal",int(Rules.bPedestal),0,1,CFK_Check,742,505,456,31,0.86);
-	Field(18,"Time limit expiry",int(Rules.bExpiry),0,1,CFK_Check,742,541,456,31,0.86);
+	Rect(201,386,964,1,Border);
+	Field(9,"Starting team",Rules.Team,0,2,CFK_List,201,397,456,31);
+	Field(10,"Starting credits",Rules.Credits/50,0,200,CFK_Range,201,433,456,31);
+	Field(11,"Time limit",Rules.TimeIndex,0,class'Rx_GFxFrontEnd_Skirmish'.default.TimeLimitPresets.Length-1,CFK_List,201,469,456,31);
+	Field(12,"Mine limit",Rules.MineIndex,0,class'Rx_GFxFrontEnd_Skirmish'.default.MineLimitPresets.Length-1,CFK_List,201,505,456,31);
+	Field(13,"Vehicle limit",Rules.VehicleIndex,0,Max(0,class'Rx_GFxFrontEnd_Skirmish'.default.VehicleLimit-7),CFK_Step,201,541,456,31);
+	Field(14,"Friendly fire",int(Rules.bFriendlyFire),0,1,CFK_Check,709,397,456,31,0.86);
+	Field(15,"Repair buildings",int(Rules.bRepair),0,1,CFK_Check,709,433,456,31,0.86);
+	Field(16,"Base destruction",int(Rules.bDestruction),0,1,CFK_Check,709,469,456,31,0.86);
+	Field(17,"End game pedestal",int(Rules.bPedestal),0,1,CFK_Check,709,505,456,31,0.86);
+	Field(18,"Time limit expiry",int(Rules.bExpiry),0,1,CFK_Check,709,541,456,31,0.86);
 }
 
 function string BuildURL(int Team)

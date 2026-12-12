@@ -17,7 +17,7 @@ var array<CanvasControl> Controls;
 var float Unit, LeftEdge, TopEdge, PointerX, PointerY, FontHeight;
 var Font MenuFont;
 var FontRenderInfo TextStyle;
-var Texture2D CursorArt, NormalArt, ActiveArt, DisabledArt;
+var Texture2D CursorArt;
 var UISoundTheme ClickTheme;
 var Color Ink, Dim, Bright, SelectedInk, DisabledInk, Border, Backdrop, Highlight;
 var bool bHasStyle, bPointerDown;
@@ -131,21 +131,13 @@ function Rect(float X, float Y, float W, float H, Color C)
 
 function Panel(float X, float Y, float W, float H, optional bool bPlain)
 {
-	if(!bPlain && W>=340 && H>=150)
-	{
-		Rect(X-4,Y-4,W+8,H+8,MakeColor(96,177,208,32));
-		Rect(X,Y,W,H,MakeColor(0,6,14,131));
-		Picture(Texture2D'RenXResources.ViewStackBG_4Image',X,Y,W,H);
-	}
-	else
-		Rect(X,Y,W,H,Backdrop);
-	if(!bPlain)
-	{
-		Rect(X,Y,W,1,Border);
-		Rect(X,Y+H-1,W,1,Border);
-		Rect(X,Y,1,H,Border);
-		Rect(X+W-1,Y,1,H,Border);
-	}
+	Rect(X,Y,W,H,Backdrop);
+	if(bPlain)
+		return;
+	if(W>=340 && H>=150)
+		Picture(Texture2D'RenXResources.ViewStackBG_4Image',X,Y,W,H,false,0.26);
+	Rect(X,Y,W,1,Border);
+	Rect(X,Y+H-1,W,1,Border);
 }
 
 function Picture(Texture T, float X, float Y, float W, float H, optional bool bFit, optional float Opacity=1.0)
@@ -195,18 +187,24 @@ function Label(coerce string Text, float X, float Y, float W, float H, Color C, 
 
 function int Wrap(string Text, float W, float H, out array<string> Lines, optional int MaxLines=16)
 {
+	Canvas.Font = MenuFont;
+	return WrapText(Canvas,Text,W*Unit,H*Unit/FMax(FontHeight,1),Lines,MaxLines);
+}
+
+// Use the caller's font and measured pixel width for both menus and HUD text.
+static function int WrapText(Canvas C, string Text, float Width, float Scale,
+	out array<string> Lines, int MaxLines)
+{
 	local int Lo, Hi, Midpoint, BreakAt;
-	local float XL, YL, Scale;
+	local float XL, YL;
 
 	Lines.Length = 0;
-	if(W <= 0 || H <= 0)
+	if(Width <= 0 || Scale <= 0)
 		return 0;
-	Canvas.Font = MenuFont;
-	Scale = H*Unit/FMax(FontHeight,1);
 	while(Text != "" && Lines.Length < MaxLines)
 	{
-		Canvas.TextSize(Text,XL,YL,Scale,Scale);
-		if(XL <= W*Unit)
+		C.TextSize(Text,XL,YL,Scale,Scale);
+		if(XL <= Width)
 		{
 			Lines.AddItem(Text);
 			break;
@@ -216,8 +214,8 @@ function int Wrap(string Text, float W, float H, out array<string> Lines, option
 		while(Lo < Hi)
 		{
 			Midpoint = (Lo+Hi+1)/2;
-			Canvas.TextSize(Left(Text,Midpoint),XL,YL,Scale,Scale);
-			if(XL <= W*Unit)
+			C.TextSize(Left(Text,Midpoint),XL,YL,Scale,Scale);
+			if(XL <= Width)
 				Lo = Midpoint;
 			else
 				Hi = Midpoint-1;
@@ -242,20 +240,41 @@ function Paragraph(string Text, float X, float Y, float W, float H, float RowH, 
 		Label(Lines[I],X,Y+I*RowH,W,RowH,C);
 }
 
+// Keep the full-height pointer targets as the text and decoration get
+// lighter. An underline distinguishes the current page from keyboard focus.
+function bool Navigation(int Index, string Title, float X, float Y, float W,
+	bool bSelected, optional bool bFocused, optional bool bDisabled)
+{
+	local bool bHover;
+	local Color C;
+
+	bHover = !bDisabled && Region('Nav',Index,X,Y,W,42,true);
+	C = bDisabled ? DisabledInk : ((bSelected || bHover || bFocused) ? Bright : Ink);
+	if(bHover || bFocused)
+		Picture(Texture2D'RenXResources.BG_Up',X,Y+2,W,38,false,0.46);
+	if(bSelected || bHover || bFocused)
+		Rect(X+9,Y+39,W-18,2,bSelected ? SelectedInk : MakeColor(112,228,255,255));
+	Label(Title,X+6,Y+8,W-12,25,C,1,0.92);
+	return bHover;
+}
+
 function Button(name Action, int Index, string Title, float X, float Y, float W, float H,
 	optional bool bSelected, optional bool bDisabled, optional bool bSmall)
 {
 	local bool bHover;
-	local Color TextColor;
+	local Color TextColor, Fill;
+	local float TextH;
+
 	bHover = !bDisabled && Region(Action,Index,X,Y,W,H,true);
-	TextColor = bDisabled ? DisabledInk : ((bSelected || bHover) ? SelectedInk : Ink);
-	Picture(bDisabled ? DisabledArt : ((bSelected || bHover) ? ActiveArt : NormalArt), X,Y,W,H);
-	Rect(X-0.5,Y+H*0.1,3.0,H*0.8,Ink);
-	Rect(X+W-2.5,Y+H*0.1,3.0,H*0.8,Ink);
-	if(bSmall)
-		Label(Title,X+6,Y+H*0.08,W-12,H*0.73,TextColor,1);
-	else
-		Label(Title,X+6,Y+H*0.03,W-12,H*0.94,TextColor,1,0.76);
+	TextColor = bDisabled ? DisabledInk : ((bSelected || bHover) ? Bright : Ink);
+	Fill = bDisabled ? MakeColor(29,43,53,128) : MakeColor(16,47,65,189);
+	if(bSelected || bHover)
+		Fill = bHover ? MakeColor(39,113,144,221) : MakeColor(27,78,103,229);
+	Rect(X+1,Y+1,W-2,H-2,Fill);
+	if(bSelected || bHover)
+		Rect(X+1,Y+H-3,W-2,2,bSelected ? SelectedInk : Ink);
+	TextH = bSmall ? FMin(19,H*0.68) : FMin(23,H*0.67);
+	Label(Title,X+6,Y+(H-TextH)*0.5,W-12,TextH,TextColor,1,0.94);
 }
 
 // A modal replaces the hit list, including controls underneath the cover.
@@ -316,7 +335,7 @@ function int ScrollPosition(name Action, int Count, int PageSize)
 
 function DrawCursor()
 {
-	Picture(CursorArt,PointerX-20,PointerY-16,63,63);
+	Picture(CursorArt,PointerX-16,PointerY-13,50,50);
 }
 
 static function name MenuKey(name Key)
@@ -403,15 +422,12 @@ defaultproperties
 	MenuFont=Font'RX_HUD_Canvas.pt_menu.ArenaCondensedBoldDFA'
 	ClickTheme=UISoundTheme'RenXFrontEnd.Sounds.SoundTheme'
 	CursorArt=Texture2D'RenXFrontEnd.Cursor'
-	NormalArt=Texture2D'RenXResources.BG_Up'
-	ActiveArt=Texture2D'RenXResources.BG_Selected'
-	DisabledArt=Texture2D'RenXResources.BG_Disabled'
-	Ink=(R=201,G=234,B=251,A=255)
-	Dim=(R=133,G=181,B=209,A=255)
+	Ink=(R=211,G=232,B=244,A=255)
+	Dim=(R=149,G=185,B=205,A=255)
 	Bright=(R=245,G=251,B=255,A=255)
-	SelectedInk=(R=255,G=72,B=65,A=255)
+	SelectedInk=(R=255,G=98,B=85,A=255)
 	DisabledInk=(R=130,G=141,B=151,A=200)
-	Border=(R=180,G=222,B=246,A=191)
-	Backdrop=(R=3,G=13,B=26,A=218)
-	Highlight=(R=40,G=140,B=186,A=104)
+	Border=(R=148,G=203,B=225,A=105)
+	Backdrop=(R=5,G=15,B=25,A=201)
+	Highlight=(R=60,G=159,B=201,A=78)
 }

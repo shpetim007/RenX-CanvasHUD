@@ -408,6 +408,7 @@ function string ParseRadioMessage(string Msg) {
 function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, optional float LifeTime = 60)
 {
 	local string cName, fMsg, rMsg;
+	local int CommandFrames;
 	local int MessageType; // 0 = global, 1 = team, 2 = EVA, 3 = Radio
 
 	if (Len(Msg) == 0)
@@ -500,23 +501,34 @@ function Message( PlayerReplicationInfo PRI, coerce string Msg, name MsgType, op
 		rMsg = cName $ ": "$ Msg;
 		MessageType = 3;
 	}
-	else if (MsgType == 'Commander') 
+	else if (MsgType == 'Commander')
+	{
+		// Only the server's Commander channel can promote a team message.
+		if(Left(Msg,2) ~= "/C")
+			CommandFrames = 120;
+		else if(Left(Msg,2) ~= "/R")
+			CommandFrames = 360;
+		if(CommandFrames>0)
 		{
-			if (Left(Caps(msg), 2) == "/C") 
+			Msg = Mid(Msg,2);
+			if(CanvasMain!=None)
 			{
-				msg = Right(msg, Len(msg)-2);
-				Rx_Controller(PlayerOwner).CTextMessage(msg,'Pink', 120.0,,true);
+				while(Left(Msg,1)==" ")
+					Msg = Mid(Msg,1);
+				if(Msg=="")
+					return;
+				CanvasMain.ShowCommanderMessage(PRI==None ? "Host" : PRI.PlayerName,Msg,CommandFrames);
+				if(CommandText!=None)
+					PlayerOwner.ClientPlaySound(CommandText.UpdateBeepSnd);
 			}
-			else if (Left(Caps(msg), 2) == "/R") 
-			{
-				msg = Right(msg, Len(msg)-2);
-				Rx_Controller(PlayerOwner).CTextMessage(msg,'Pink', 360.0,,true);
-			}
-			fMsg = "<b><font color='" $CommandTextColor $"'>" $ "[Commander]"$ cName $": "$ CleanHTMLMessage(Msg) $"</font></b>";
-			PublicChatMessageLog $= fMsg $ "\n";
-			rMsg = cName $": "$ Msg;
-			MessageType = 1;
+			else
+				Rx_Controller(PlayerOwner).CTextMessage(Msg,'Pink',CommandFrames,,true);
 		}
+		fMsg = "<b><font color='" $CommandTextColor $"'>" $ "[Commander] "$ cName $": "$ CleanHTMLMessage(Msg) $"</font></b>";
+		PublicChatMessageLog $= fMsg $ "\n";
+		rMsg = cName $": "$ Msg;
+		MessageType = 1;
+	}
 	else if (MsgType == 'System') {
 		if(InStr(Msg, "entered the game") >= 0)
 			return;
@@ -1334,6 +1346,8 @@ function RenderHUDLayers()
 		//This is the one thing that needs to be drawn over the scope/crosshair overlay for warnings
 		if(DrawCText && CommandText != none)
 			CommandText.Draw();
+		if(DrawCText && CanvasMain!=None)
+			CanvasMain.DrawCommanderMessage();
 
 		if(bShowScorePanel && (PlayerOwner.Pawn!=None ||
 			(PlayerOwner.PlayerReplicationInfo!=None && PlayerOwner.PlayerReplicationInfo.bIsSpectator)))

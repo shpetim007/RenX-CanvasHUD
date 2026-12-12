@@ -8,6 +8,7 @@ enum EFrontEndPage
 
 var EFrontEndPage Page, AfterSettings;
 var int Highlighted, CreditOffset;
+var EFrontEndPage HoverPage;
 var float StartedAt, DownloadFraction;
 var Texture2D Logo;
 var Rx_Game Game;
@@ -174,48 +175,53 @@ function SetProgress(EProgressMessageType MessageType, string Title, string Body
 
 function Nav(EFrontEndPage Item, string Title, float X, float W)
 {
-	Button('Nav',Item,Title,X,35,W,42,Page==Item || (bNavigation && Highlighted==Item));
+	if(Navigation(Item,Title,X,32,W,Page==Item,bNavigation && Highlighted==Item))
+		HoverPage=Item;
 }
 
 function Draw()
 {
 	local string Subtitle;
 	local float FadeAmount;
+	local EFrontEndPage DetailPage;
+
 	if(!bInitialized || PC==None || Canvas==None)
 		return;
 	BeginView();
 	FadeAmount = FClamp((PC.WorldInfo.RealTimeSeconds-StartedAt)*4,0,1);
-	Picture(Logo,-16,0,400,114,false,FadeAmount);
-	Nav(FEP_Skirmish,"SKIRMISH",599,157);
-	Nav(FEP_Multiplayer,"MULTIPLAYER",757,198);
-	Nav(FEP_Settings,"SETTINGS",956,155);
-	Nav(FEP_Extras,"EXTRAS",1112,134);
-	Nav(FEP_Exit,"EXIT",1247,98);
-	Label("|  "$Game.GameVersion$"  |",24,702,492,25,Ink,0,0.76);
+	Picture(Logo,-1,8,322,92,false,FadeAmount);
+	HoverPage=FEP_Home;
+	Rect(643,72,681,1,MakeColor(202,228,239,85));
+	Nav(FEP_Skirmish,"SKIRMISH",643,140);
+	Nav(FEP_Multiplayer,"MULTIPLAYER",783,176);
+	Nav(FEP_Settings,"SETTINGS",959,145);
+	Nav(FEP_Extras,"EXTRAS",1104,120);
+	Nav(FEP_Exit,"EXIT",1224,100);
+
+	Label(Game.GameVersion,37,711,480,19,Ink);
 	if(PC.PlayerReplicationInfo!=None)
-		Label("|  LOGGED IN: "$Caps(PC.PlayerReplicationInfo.PlayerName)$"  |",782,702,555,25,Ink,2,0.76);
+		Label(Caps(PC.PlayerReplicationInfo.PlayerName),790,711,534,19,Ink,2);
 	switch(Page)
 	{
-		case FEP_Skirmish:
-			Subtitle = "FIGHT AGAINST A.I IN OFFLINE PLAY";
-			Skirmish.Render();
-			break;
-		case FEP_Multiplayer:
-			Subtitle = "PLAY ONLINE OR ON A LOCAL NETWORK";
-			Browser.Render();
-			break;
-		case FEP_Settings:
-			Subtitle = "CUSTOMIZE YOUR GAME";
-			SettingsMenu.Render();
-			break;
-		case FEP_Extras:
-			Subtitle = "MEET THE DEVELOPMENT TEAM";
-			DrawCredits();
-			break;
-		default:
-			Subtitle = "WELCOME TO RENEGADE X";
+		case FEP_Skirmish: Skirmish.Render(); break;
+		case FEP_Multiplayer: Browser.Render(); break;
+		case FEP_Settings: SettingsMenu.Render(); break;
+		case FEP_Extras: DrawCredits(); break;
 	}
-	Label(Subtitle,620,85,725,25,Ink,2,0.76);
+
+	DetailPage=Page;
+	if(Page==FEP_Home)
+		DetailPage=bNavigation ? EFrontEndPage(Highlighted) : HoverPage;
+	switch(DetailPage)
+	{
+		case FEP_Skirmish: Subtitle="Set up an offline match against bots"; break;
+		case FEP_Multiplayer: Subtitle="Find a server or host a LAN match"; break;
+		case FEP_Settings: Subtitle="Video, audio, controls and interface"; break;
+		case FEP_Extras: Subtitle="Meet the development team"; break;
+		case FEP_Exit: Subtitle="Quit Renegade X"; break;
+	}
+	if(Subtitle!="")
+		Label(Subtitle,620,81,704,18,Ink,2);
 	switch(Prompt)
 	{
 		case 'Exit': Dialog("EXIT GAME","Quit Renegade X and return to the desktop?", "EXIT","CANCEL",bConfirm); break;
